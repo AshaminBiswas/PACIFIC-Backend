@@ -218,7 +218,7 @@ export class BoardInventoryService {
       include: { party: true },
     });
 
-    if (!vendorProfile) {
+    if (!vendorProfile && data.vendorId) {
       // Check if data.vendorId is a businessParty
       const party = await prisma.businessParty.findUnique({
         where: { id: data.vendorId },
@@ -495,9 +495,17 @@ export class BoardInventoryService {
   }
 
   /**
-   * Delete board SKU
+   * Delete board SKU permanently
    */
   async deleteBoard(id: string, userId?: string) {
+    // 1. Delete associated stock movements first to ensure clean cascade
+    await prisma.boardStockMovement.deleteMany({
+      where: { inventoryItemId: id },
+    }).catch((err) => {
+      console.warn(`[BoardInventory] deleteBoard movements clean note:`, err.message);
+    });
+
+    // 2. Permanently delete the board inventory item
     const deleted = await prisma.boardInventoryItem.delete({ where: { id } });
     auditService.log({
       userId,

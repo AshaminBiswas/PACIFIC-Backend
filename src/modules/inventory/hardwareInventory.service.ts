@@ -463,13 +463,27 @@ export class HardwareInventoryService {
   }
 
   /**
-   * Delete hardware item and related movements
+   * Delete hardware item and related movements permanently
    */
   async deleteItem(id: string, userId?: string) {
     const cleanId = id.replace(/'/g, "''").trim();
-    await prisma.$queryRawUnsafe(`
-      DELETE FROM hardware_stock_movements WHERE hardware_item_id = '${cleanId}'
+
+    // Lookup SKU before deletion to ensure all related movements are cleaned
+    const existing: any[] = await prisma.$queryRawUnsafe(`
+      SELECT sku FROM hardware_inventory_items WHERE id = '${cleanId}' LIMIT 1
     `);
+    const cleanSku = existing?.[0]?.sku ? String(existing[0].sku).replace(/'/g, "''").trim() : '';
+
+    if (cleanSku) {
+      await prisma.$queryRawUnsafe(`
+        DELETE FROM hardware_stock_movements WHERE hardware_item_id = '${cleanId}' OR sku = '${cleanSku}'
+      `);
+    } else {
+      await prisma.$queryRawUnsafe(`
+        DELETE FROM hardware_stock_movements WHERE hardware_item_id = '${cleanId}'
+      `);
+    }
+
     await prisma.$queryRawUnsafe(`
       DELETE FROM hardware_inventory_items WHERE id = '${cleanId}'
     `);
