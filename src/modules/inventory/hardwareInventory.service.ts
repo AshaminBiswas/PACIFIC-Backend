@@ -602,6 +602,8 @@ export class HardwareInventoryService {
     hardwareItemId: string;
     quantity: number;
     warehouse?: string;
+    movementDate?: string;
+    issueDate?: string;
     issueReference?: string;
     issuedToPerson?: string;
     notes?: string;
@@ -640,6 +642,9 @@ export class HardwareInventoryService {
     const cleanMaterial = escapeSql(item.material || 'STAINLESS_STEEL');
     const cleanUnit = escapeSql(item.unit || "No's");
 
+    const movDate = data.movementDate || data.issueDate;
+    const movDateSql = movDate ? `'${escapeSql(movDate)}'::DATE` : 'CURRENT_DATE';
+
     // 1. Update item stock
     await prisma.$queryRawUnsafe(`
       UPDATE hardware_inventory_items 
@@ -660,7 +665,7 @@ export class HardwareInventoryService {
         issue_reference, issued_to_person, notes, created_at
       ) VALUES (
         '${movId}', '${movNum}', '${cleanId}', '${cleanSku}', '${cleanName}', '${cleanName}',
-        '${cleanMaterial}', '${cleanWarehouse}', 'ISSUE', CURRENT_DATE, ${qty},
+        '${cleanMaterial}', '${cleanWarehouse}', 'ISSUE', ${movDateSql}, ${qty},
         ${stockBefore}, ${stockAfter}, '${cleanUnit}', ${unitCost}, ${totalVal}, ${totalVal},
         ${issueRef}, ${issuedTo}, ${notes}, NOW()
       )

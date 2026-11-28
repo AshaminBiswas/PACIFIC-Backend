@@ -277,6 +277,7 @@ export const hardwareIssueService = {
     if (!existing) throw new Error('Hardware Issue List not found');
 
     const updatePayload: any = {};
+    if (data.date !== undefined) updatePayload.date = new Date(data.date);
     if (data.buyerName !== undefined) updatePayload.buyerName = data.buyerName;
     if (data.buyerAddress !== undefined) updatePayload.buyerAddress = data.buyerAddress;
     if (data.projectName !== undefined) updatePayload.projectName = data.projectName;
