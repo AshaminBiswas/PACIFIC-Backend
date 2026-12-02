@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { numberToWords } from '../utils/numberToWords';
+import { isHardwareItem, isLockerItem } from '../utils/itemClassification';
 import { DEFAULT_PACIFIC_LOGO_DATA_URI } from './defaultLogo';
 import { isDelhiGst } from '../tax/tax.engine';
 
@@ -833,20 +834,13 @@ export const pdfService = {
       .map((it, idx) => {
         const fallbackSpecs = parseItemSpecs(it.description);
         const customSpecs = ((it as any).customSpecsJson as any) || {};
-        const isCustom = Boolean((it as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom');
         const descLower = (it.description || '').toLowerCase();
         const customModel = (it as any).customModelName || (it as any).modelName || customSpecs.customModelName || (it as any).model?.title;
 
-        const isLocker = Boolean(
-          (it as any).systemCategory === 'locker' ||
-          customSpecs.systemCategory === 'locker' ||
-          descLower.includes('locker') ||
-          descLower.includes('tier') ||
-          String(it.unit || '').toLowerCase().includes('tier') ||
-          (/^\d+$/.test(String(it.unit || '').trim()) && !descLower.includes('cubicle')) ||
-          String(customModel || '').toLowerCase().includes('locker')
-        );
-        const isUrinal = !isLocker && Boolean(
+        const isHardware = isHardwareItem(it, data);
+        const isCustom = !isHardware && Boolean((it as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom');
+        const isLocker = isLockerItem(it, data);
+        const isUrinal = !isHardware && !isLocker && Boolean(
           (it as any).systemCategory === 'ump' ||
           customSpecs.systemCategory === 'ump' ||
           descLower.includes('urinal') ||
@@ -854,14 +848,14 @@ export const pdfService = {
           descLower.includes('modesty')
         );
         const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
-        const isCubicle = !isUrinal && !isLocker && !isCustom && (descLower.includes('cubicle') || descLower.includes('restroom'));
+        const isCubicle = !isHardware && !isUrinal && !isLocker && !isCustom && (descLower.includes('cubicle') || descLower.includes('restroom'));
 
         let widthStr = '';
         let depthStr = '';
         let heightStr = '';
-        let cubicleSize = it.cubicleSize || fallbackSpecs.cubicleSize || '';
-        let doorSize = it.doorSize || fallbackSpecs.doorSize;
-        let overallHeight = it.overallHeight || fallbackSpecs.overallHeight;
+        let cubicleSize = isHardware ? '' : (it.cubicleSize || fallbackSpecs.cubicleSize || '');
+        let doorSize = isHardware ? undefined : (it.doorSize || fallbackSpecs.doorSize);
+        let overallHeight = isHardware ? undefined : (it.overallHeight || fallbackSpecs.overallHeight);
 
         let displayOverallSize = '';
         let displayCompSize = '';
@@ -890,7 +884,7 @@ export const pdfService = {
             : `1 Tier Modular Door (${widthStr} W × ${compH}mm H)`;
           overallHeight = `${heightStr}`;
           cubicleSize = displayOverallSize;
-        } else {
+        } else if (!isHardware) {
           const customDims = (customSpecs.width || customSpecs.depth || customSpecs.height)
             ? [
                 customSpecs.width ? formatDimPart(customSpecs.width, 'W') : '',
@@ -901,9 +895,9 @@ export const pdfService = {
           cubicleSize = it.cubicleSize || customDims || fallbackSpecs.cubicleSize;
         }
 
-        const boardType = it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType;
-        const boardThickness = it.boardThickness || customSpecs.boardThickness || fallbackSpecs.boardThickness;
-        const boardColor = it.boardColor || customSpecs.boardColor || customSpecs.colorFinish || fallbackSpecs.boardColor;
+        const boardType = !isHardware ? (it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType) : undefined;
+        const boardThickness = !isHardware ? (it.boardThickness || customSpecs.boardThickness || fallbackSpecs.boardThickness) : undefined;
+        const boardColor = !isHardware ? (it.boardColor || customSpecs.boardColor || customSpecs.colorFinish || fallbackSpecs.boardColor) : undefined;
 
         const rawHardware = it.hardwarePackage || customSpecs.hardwarePackage || customSpecs.hardwareType || fallbackSpecs.hardwarePackage;
         const showHardware = Boolean(
@@ -921,28 +915,6 @@ export const pdfService = {
         const hardwarePackage = showHardware ? rawHardware : undefined;
         const displayDesc = cleanDescription(it.description);
         const customNotes = customSpecs.notes || (it as any).notes;
-
-        const isHardware = Boolean(
-          ['8302', '83021010', '7610', '3925'].some((h) => String(it.hsnSac || '').startsWith(h)) ||
-          (it as any).itemType === 'hardware' ||
-          (it as any).systemCategory === 'hardware' ||
-          (data as any).otherTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-          (data as any).generalTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-          (['SET', 'PAIR', 'NOS', 'PCS', 'MTR', 'KG', 'PKT', 'LOT'].includes(String(it.unit).toUpperCase()) && (
-            descLower.includes('screw') ||
-            descLower.includes('channel') ||
-            descLower.includes('rail') ||
-            descLower.includes('hinge') ||
-            descLower.includes('lock') ||
-            descLower.includes('clamp') ||
-            descLower.includes('tape') ||
-            descLower.includes('hardware set') ||
-            descLower.includes('stopper') ||
-            descLower.includes('fitting') ||
-            descLower.includes('bracket') ||
-            descLower.includes('fastener')
-          ))
-        );
 
         const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : 'Dimensions';
         const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
@@ -2152,26 +2124,8 @@ export const pdfService = {
             const customSpecs = ((item as any).customSpecsJson as any) || {};
             const customModel = (item as any).customModelName || (item as any).modelName || customSpecs.customModelName || customSpecs.modelName;
 
-            const isHardware = Boolean(
-              (item as any).systemCategory === 'hardware' ||
-              customSpecs.systemCategory === 'hardware' ||
-              (data as any).otherTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-              (data as any).generalTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-              ['8302', '83021010', '7610', '3925'].some((h) => String(item.hsnSac || customSpecs.hsnSac || '').startsWith(h)) ||
-              (['SET', 'PAIR', 'NOS', 'PCS', 'MTR', 'KG', 'PKT', 'LOT'].includes(String(item.unit || '').toUpperCase()) && (
-                /stopper|channel|rail|hinge|lock|leg|handle|hook|bracket|screw|fastener|fitting/i.test(descLower) && !descLower.includes('cubicle')
-              ))
-            );
-
-            const isLocker = !isHardware && Boolean(
-              (item as any).systemCategory === 'locker' ||
-              customSpecs.systemCategory === 'locker' ||
-              descLower.includes('locker') ||
-              descLower.includes('tier') ||
-              String(item.unit || '').toLowerCase().includes('tier') ||
-              (/^\d+$/.test(String(item.unit || '').trim()) && !descLower.includes('cubicle')) ||
-              String(customModel || '').toLowerCase().includes('locker')
-            );
+            const isHardware = isHardwareItem(item, data);
+            const isLocker = isLockerItem(item, data);
             const isUrinal = !isHardware && !isLocker && Boolean(
               (item as any).systemCategory === 'ump' ||
               customSpecs.systemCategory === 'ump' ||
@@ -3131,37 +3085,8 @@ export const pdfService = {
         const descLower = (it.description || '').toLowerCase();
         const customModel = (it as any).customModelName || (it as any).modelName || customSpecs.customModelName || (it as any).model?.title;
 
-        const isHardware = Boolean(
-          ['8302', '83021010', '7610', '3925'].some((h) => String(it.hsnSac || '').startsWith(h)) ||
-          (it as any).itemType === 'hardware' ||
-          (it as any).systemCategory === 'hardware' ||
-          (data as any).otherTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-          (data as any).generalTerms?.includes('[QUOTATION_SCOPE:HARDWARE]') ||
-          (['SET', 'PAIR', 'NOS', 'PCS', 'MTR', 'KG', 'PKT', 'LOT'].includes(String(it.unit).toUpperCase()) && (
-            descLower.includes('screw') ||
-            descLower.includes('channel') ||
-            descLower.includes('rail') ||
-            descLower.includes('hinge') ||
-            descLower.includes('lock') ||
-            descLower.includes('clamp') ||
-            descLower.includes('tape') ||
-            descLower.includes('hardware set') ||
-            descLower.includes('stopper') ||
-            descLower.includes('fitting') ||
-            descLower.includes('bracket') ||
-            descLower.includes('fastener')
-          ))
-        );
-
-        const isLocker = !isHardware && Boolean(
-          (it as any).systemCategory === 'locker' ||
-          customSpecs.systemCategory === 'locker' ||
-          descLower.includes('locker') ||
-          descLower.includes('tier') ||
-          String(it.unit || '').toLowerCase().includes('tier') ||
-          (/^\d+$/.test(String(it.unit || '').trim()) && !descLower.includes('cubicle')) ||
-          String(customModel || '').toLowerCase().includes('locker')
-        );
+        const isHardware = isHardwareItem(it, data);
+        const isLocker = isLockerItem(it, data);
         const isUrinal = !isHardware && !isLocker && Boolean(
           (it as any).systemCategory === 'ump' ||
           customSpecs.systemCategory === 'ump' ||

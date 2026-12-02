@@ -9,6 +9,7 @@ import { numberToWords } from '../utils/numberToWords';
 import { auditService } from '../audit/audit.service';
 import { ordersService } from '../orders/orders.service';
 import { documentRevisionService } from '../docs/documentRevision.service';
+import { isHardwareItem, isLockerItem } from '../utils/itemClassification';
 
 async function fetchImageAsDataUri(url: string, timeoutMs = 2500): Promise<string> {
   if (!url || url.startsWith('data:')) return url;
@@ -362,7 +363,7 @@ export const piService = {
         placeOfSupplyStateCode: posStateCode,
         buyerGstin,
         items: rawItems.map((it: any) => {
-          const isLocker = (it.systemCategory === 'locker') || ((it.description || '').toLowerCase().includes('locker'));
+          const isLocker = isLockerItem(it, data);
           const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
           const qty = Number(it.quantity) || 1;
           const rate = Number(it.rate) || 0;
@@ -881,17 +882,10 @@ export const piService = {
           phone: shipToParty?.phone || undefined,
         },
         items: pi.items.map((it: any) => {
-          const descLower = (it.description || '').toLowerCase();
           const customSpecs = ((it as any).customSpecsJson as any) || {};
           const modelName = ((it as any).customModelName || (it as any).modelName || customSpecs.customModelName || customSpecs.modelName || '').trim();
-          const isLocker = (
-            (it as any).systemCategory === 'locker' ||
-            customSpecs.systemCategory === 'locker' ||
-            descLower.includes('locker') ||
-            descLower.includes('tier') ||
-            String(it.unit || '').toLowerCase().includes('tier') ||
-            (/^\d+$/.test(String(it.unit || '').trim()) && !descLower.includes('cubicle'))
-          );
+          const isHardware = isHardwareItem(it, pi);
+          const isLocker = isLockerItem(it, pi);
 
           const matchedLockerModel = isLocker
             ? lockerCatalogModels.find((m) =>
@@ -958,19 +952,19 @@ export const piService = {
             amount: Number(it.amount),
             gstRate: Number(it.gstRate),
             taxableAmount: Number(it.taxableAmount),
-            boardType: it.boardType || (it as any).customSpecsJson?.boardType || undefined,
-            boardThickness: (isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || (it as any).customSpecsJson?.boardThickness || undefined,
-            boardColor: it.boardColor || (it as any).customSpecsJson?.boardColor || undefined,
-            cubicleSize: (isLocker ? cubicleSize : it.cubicleSize) || undefined,
-            doorSize: (isLocker ? doorSize : it.doorSize) || undefined,
-            overallHeight: (isLocker ? overallHeight : it.overallHeight) || undefined,
+            boardType: isHardware ? undefined : (it.boardType || (it as any).customSpecsJson?.boardType || undefined),
+            boardThickness: isHardware ? undefined : ((isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || (it as any).customSpecsJson?.boardThickness || undefined),
+            boardColor: isHardware ? undefined : (it.boardColor || (it as any).customSpecsJson?.boardColor || undefined),
+            cubicleSize: isHardware ? undefined : ((isLocker ? cubicleSize : it.cubicleSize) || undefined),
+            doorSize: isHardware ? undefined : ((isLocker ? doorSize : it.doorSize) || undefined),
+            overallHeight: isHardware ? undefined : ((isLocker ? overallHeight : it.overallHeight) || undefined),
             hardwarePackage: it.hardwarePackage || (it as any).customSpecsJson?.hardwarePackage || undefined,
-            customModelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).customModelName || (it as any).modelName || (it as any).customSpecsJson?.customModelName || undefined),
-            modelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).modelName || (it as any).customModelName || (it as any).customSpecsJson?.modelName || undefined),
-            isCustom: Boolean((it as any).isCustom || (it as any).customSpecsJson?.isCustom || (it as any).systemCategory === 'custom'),
+            customModelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).customModelName || (it as any).modelName || (it as any).customSpecsJson?.customModelName || undefined)),
+            modelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).modelName || (it as any).customModelName || (it as any).customSpecsJson?.modelName || undefined)),
+            isCustom: !isHardware && Boolean((it as any).isCustom || (it as any).customSpecsJson?.isCustom || (it as any).systemCategory === 'custom'),
             customSpecsJson: {
               ...customSpecs,
-              systemCategory: isLocker ? 'locker' : customSpecs.systemCategory,
+              systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : customSpecs.systemCategory,
               width: isLocker ? `${cleanW}mm` : customSpecs.width,
               depth: isLocker ? `${cleanD}mm` : customSpecs.depth,
               height: isLocker ? `${compH}mm` : customSpecs.height,
@@ -980,7 +974,7 @@ export const piService = {
               customModelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.customModelName,
               modelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.modelName,
             },
-            systemCategory: isLocker ? 'locker' : ((it as any).systemCategory || customSpecs.systemCategory || undefined),
+            systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : ((it as any).systemCategory || customSpecs.systemCategory || undefined),
           };
         }),
       taxSummary: pi.taxSummary.map((ts) => ({
@@ -1153,7 +1147,7 @@ export const piService = {
 
         const itemsToCalculate = hasNewItems
           ? rawItems.map((it: any) => {
-              const isLocker = (it.systemCategory === 'locker') || ((it.description || '').toLowerCase().includes('locker'));
+              const isLocker = isLockerItem(it, { terms: data.terms || existing.terms });
               const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
               const qty = Number(it.quantity) || 1;
               const rate = Number(it.rate) || 0;
@@ -1169,7 +1163,7 @@ export const piService = {
               };
             })
           : existing.items.map((it: any) => {
-              const isLocker = (it.systemCategory === 'locker') || ((it.description || '').toLowerCase().includes('locker'));
+              const isLocker = isLockerItem(it, { terms: data.terms || existing.terms });
               const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
               const qty = Number(it.quantity) || 1;
               const rate = Number(it.rate) || 0;
@@ -1697,18 +1691,15 @@ export const piService = {
         .trim();
 
       const descLower = (it.description || it.productName || '').toLowerCase();
+      const isHardware = isHardwareItem(it, quotation);
       const isUrinal =
-        it.systemCategory === 'ump' ||
-        descLower.includes('urinal') ||
-        descLower.includes('ump') ||
-        descLower.includes('divider screen');
-      const isLocker =
-        it.systemCategory === 'locker' ||
-        descLower.includes('locker') ||
-        descLower.includes('tier');
-      const isHardware =
-        it.itemType === 'hardware' ||
-        ['8302', '7610', '3925'].some((h) => String(it.hsnSac || '').startsWith(h));
+        !isHardware && (
+          it.systemCategory === 'ump' ||
+          descLower.includes('urinal') ||
+          descLower.includes('ump') ||
+          descLower.includes('divider screen')
+        );
+      const isLocker = isLockerItem(it, quotation);
 
       const specs: string[] = [];
       if (it.boardType) specs.push(`Board: ${it.boardType}`);

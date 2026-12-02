@@ -14,6 +14,7 @@ import { htmlToPdfBuffer } from '../../utils/htmlToPdf';
 import { v4 as uuidv4 } from 'uuid';
 import { documentRevisionService } from '../docs/documentRevision.service';
 import { resolveQuotationModelImages, fetchImageAsDataUri } from './quotationModelVisuals';
+import { isLockerItem } from '../utils/itemClassification';
 
 
 function determineQuotationScopeAndType(q: any): { quotationScope: 'CUBICLE' | 'BOARD' | 'HARDWARE' | 'CUSTOM_ITEM'; quotationType: 'cubicle' | 'custom_board' | 'custom_hardware' | 'custom_item' } {
@@ -345,7 +346,7 @@ export const quotationsService = {
 
     // Calculations
     const itemsData = (data.items || []).map((it: any, idx: number) => {
-      const isLocker = (it.systemCategory === 'locker') || ((it.description || '').toLowerCase().includes('locker'));
+      const isLocker = isLockerItem(it, data);
       const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
       const qty = Number(it.quantity) || 1;
       const rate = Number(it.rate ?? it.unitPrice ?? 0);
@@ -837,17 +838,9 @@ export const quotationsService = {
       currency: quote.currency,
       items: (quote.items || []).map((it: any, idx: number) => {
         const enriched = (enrichedItems || [])[idx] || {};
-        const descLower = (it.description || '').toLowerCase();
         const customSpecs = ((it.customSpecsJson as any) || {});
         const modelName = (enriched.modelName || customSpecs.customModelName || customSpecs.modelName || it.modelName || it.customModelName || '').trim();
-        const isLocker = (
-          it.systemCategory === 'locker' ||
-          customSpecs.systemCategory === 'locker' ||
-          descLower.includes('locker') ||
-          descLower.includes('tier') ||
-          String(it.unit || '').toLowerCase().includes('tier') ||
-          (/^\d+$/.test(String(it.unit || '').trim()) && !descLower.includes('cubicle'))
-        );
+        const isLocker = isLockerItem(it, quote);
 
         const matchedProduct = enriched.matchedProduct;
         const matchedLockerModel = isLocker ? matchedProduct : null;
@@ -1093,7 +1086,11 @@ export const quotationsService = {
     if (updateData.items && Array.isArray(updateData.items)) {
       await prisma.salesQuotationItem.deleteMany({ where: { quotationId: id } });
       const itemsList = updateData.items.map((it: any, idx: number) => {
-        const isLocker = (it.systemCategory === 'locker') || ((it.description || '').toLowerCase().includes('locker'));
+        const isLocker = isLockerItem(it, {
+          quotationScope: updateScope || (existing as any).quotationScope,
+          otherTerms: updateData.otherTerms ?? existing.otherTerms,
+          generalTerms: updateData.generalTerms ?? existing.generalTerms,
+        });
         const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
         const qty = Number(it.quantity) || 1;
         const rate = Number(it.rate ?? it.unitPrice ?? 0);

@@ -1,6 +1,7 @@
 import http from 'http';
 import https from 'https';
 import { prisma } from '../../config/database';
+import { isLockerItem } from '../utils/itemClassification';
 
 /**
  * Fetches a remote image URL and converts it to a base64 data URI for offline embedding in PDFs.
@@ -77,14 +78,7 @@ export async function resolveQuotationModelImages(
     const descLower = desc.toLowerCase();
     const customSpecs = typeof it.customSpecsJson === 'object' && it.customSpecsJson !== null ? it.customSpecsJson : {};
 
-    const isLocker = Boolean(
-      it.systemCategory === 'locker' ||
-      customSpecs.systemCategory === 'locker' ||
-      descLower.includes('locker') ||
-      descLower.includes('tier') ||
-      String(it.unit || '').toLowerCase().includes('tier') ||
-      (/^\d+$/.test(String(it.unit || '').trim()) && !descLower.includes('cubicle'))
-    );
+    const isLocker = isLockerItem(it);
 
     const isUrinal = !isLocker && Boolean(
       it.systemCategory === 'ump' ||
