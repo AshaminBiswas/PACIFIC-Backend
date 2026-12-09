@@ -54,6 +54,9 @@ export interface HardwareStockMovementDto {
   totalValue: number;
   issueReference?: string;
   issuedToPerson?: string;
+  purchasedBy?: string;
+  vendorId?: string;
+  vendorName?: string;
   notes?: string;
   createdById?: string;
   createdAt: string;
@@ -115,10 +118,26 @@ function mapRowToMovement(r: any): HardwareStockMovementDto {
     totalValue: Number(r.total_value || r.total_valuation) || 0,
     issueReference: r.issue_reference || r.work_order_ref || undefined,
     issuedToPerson: r.issued_to_person || undefined,
+    purchasedBy: r.purchased_by || undefined,
+    vendorId: r.vendor_id || undefined,
+    vendorName: r.vendor_name || undefined,
     notes: r.notes || undefined,
     createdById: r.created_by_id || undefined,
     createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
   };
+}
+
+let movementColumnsEnsured = false;
+async function ensureMovementColumns() {
+  if (movementColumnsEnsured) return;
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE hardware_stock_movements ADD COLUMN IF NOT EXISTS purchased_by TEXT`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE hardware_stock_movements ADD COLUMN IF NOT EXISTS vendor_id TEXT`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE hardware_stock_movements ADD COLUMN IF NOT EXISTS vendor_name TEXT`);
+    movementColumnsEnsured = true;
+  } catch (err) {
+    console.warn('[HardwareInventory] ensureMovementColumns note:', (err as any)?.message);
+  }
 }
 
 function sqlStringOrNull(val: string | undefined | null): string {
@@ -152,7 +171,7 @@ export class HardwareInventoryService {
     width?: string;
   }) {
     const page = Math.max(1, Number(params.page) || 1);
-    const limit = Math.max(1, Math.min(100, Number(params.limit) || 25));
+    const limit = Math.max(1, Math.min(5000, Number(params.limit) || 100));
     const offset = (page - 1) * limit;
 
     const conditions: string[] = ["1=1"];
@@ -506,13 +525,24 @@ export class HardwareInventoryService {
     hardwareItemId: string;
     quantity: number;
     warehouse?: string;
+    movementDate?: string;
+    inwardDate?: string;
+    vendorId?: string;
+    vendorName?: string;
+    purchasedBy?: string;
     supplierInvoiceNo?: string;
     supplierInvoiceDate?: string;
+    billNo?: string;
+    billDate?: string;
+    issuedToPerson?: string;
+    inwardPersonName?: string;
+    receivedBy?: string;
     batchLotNo?: string;
     unitCost?: number;
     locationRack?: string;
     notes?: string;
   }, userId?: string) {
+    await ensureMovementColumns();
     const cleanId = data.hardwareItemId.replace(/'/g, "''").trim();
     const rows: any[] = await prisma.$queryRawUnsafe(`
       SELECT * FROM hardware_inventory_items WHERE id = '${cleanId}' LIMIT 1
@@ -522,6 +552,16 @@ export class HardwareInventoryService {
     const item = rows[0];
     const qty = Number(data.quantity) || 0;
     if (qty <= 0) throw new Error('Inward quantity must be greater than zero.');
+
+    const purchasedByVal = (data.purchasedBy || '').trim();
+    const billNoVal = (data.supplierInvoiceNo || data.billNo || '').trim();
+    const billDateVal = (data.supplierInvoiceDate || data.billDate || '').trim();
+    const personVal = (data.issuedToPerson || data.inwardPersonName || data.receivedBy || '').trim();
+
+    if (!purchasedByVal) throw new Error('Purchased By (who purchased the hardware) is required.');
+    if (!billNoVal) throw new Error('Bill No. is required.');
+    if (!billDateVal) throw new Error('Bill Date is required.');
+    if (!personVal) throw new Error('Inward / Receiving Person Name is required.');
 
     const stockBefore = Number(item.current_stock) || 0;
     const stockAfter = stockBefore + qty;
@@ -533,8 +573,12 @@ export class HardwareInventoryService {
     const movId = `mov-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const movNum = `INW-${Date.now().toString().slice(-6)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
-    const invNo = sqlStringOrNull(data.supplierInvoiceNo);
-    const invDate = sqlStringOrNull(data.supplierInvoiceDate);
+    const invNo = sqlStringOrNull(billNoVal);
+    const invDate = `'${escapeSql(billDateVal)}'::TIMESTAMPTZ`;
+    const purchasedBySql = sqlStringOrNull(purchasedByVal);
+    const personSql = sqlStringOrNull(personVal);
+    const vendIdSql = sqlStringOrNull(data.vendorId);
+    const vendNameSql = sqlStringOrNull(data.vendorName);
     const batchNo = sqlStringOrNull(data.batchLotNo);
     const notes = sqlStringOrNull(data.notes);
     const rack = data.locationRack ? sqlStringOrNull(data.locationRack) : item.location_rack ? sqlStringOrNull(item.location_rack) : 'NULL';
@@ -544,6 +588,9 @@ export class HardwareInventoryService {
     const cleanName = escapeSql(item.name);
     const cleanMaterial = escapeSql(item.material || 'STAINLESS_STEEL');
     const cleanUnit = escapeSql(item.unit || "No's");
+
+    const movDate = data.movementDate || data.inwardDate;
+    const movDateSql = movDate ? `'${escapeSql(movDate)}'::DATE` : 'CURRENT_DATE';
 
     // 1. Update item stock
     await prisma.$queryRawUnsafe(`
@@ -564,12 +611,16 @@ export class HardwareInventoryService {
         id, movement_number, hardware_item_id, sku, hardware_name, item_name,
         material, warehouse, movement_type, movement_date, quantity,
         stock_before, stock_after, unit, unit_cost, total_value, total_valuation,
-        supplier_invoice_no, supplier_invoice_date, batch_lot_no, notes, created_at
+        supplier_invoice_no, vendor_invoice_no, supplier_invoice_date,
+        purchased_by, vendor_id, vendor_name, issued_to_person,
+        batch_lot_no, notes, created_at
       ) VALUES (
         '${movId}', '${movNum}', '${cleanId}', '${cleanSku}', '${cleanName}', '${cleanName}',
-        '${cleanMaterial}', '${cleanWarehouse}', 'INWARD', CURRENT_DATE, ${qty},
+        '${cleanMaterial}', '${cleanWarehouse}', 'INWARD', ${movDateSql}, ${qty},
         ${stockBefore}, ${stockAfter}, '${cleanUnit}', ${unitCost}, ${totalVal}, ${totalVal},
-        ${invNo}, ${invDate}, ${batchNo}, ${notes}, NOW()
+        ${invNo}, ${invNo}, ${invDate},
+        ${purchasedBySql}, ${vendIdSql}, ${vendNameSql}, ${personSql},
+        ${batchNo}, ${notes}, NOW()
       )
     `);
 
@@ -589,7 +640,7 @@ export class HardwareInventoryService {
       module: 'Warehouse',
       entityType: 'HardwareStockMovement',
       entityId: movId,
-      newData: { sku: cleanSku, quantity: qty, stockAfter, supplierInvoiceNo: data.supplierInvoiceNo },
+      newData: { sku: cleanSku, quantity: qty, stockAfter, purchasedBy: purchasedByVal, billNo: billNoVal, billDate: billDateVal, personName: personVal },
     }).catch(() => {});
 
     return { item: mappedItem, movement };
@@ -604,10 +655,19 @@ export class HardwareInventoryService {
     warehouse?: string;
     movementDate?: string;
     issueDate?: string;
+    purchasedBy?: string;
+    vendorId?: string;
+    vendorName?: string;
+    supplierInvoiceNo?: string;
+    supplierInvoiceDate?: string;
+    billNo?: string;
+    billDate?: string;
     issueReference?: string;
     issuedToPerson?: string;
+    issuePersonName?: string;
     notes?: string;
   }, userId?: string) {
+    await ensureMovementColumns();
     const cleanId = data.hardwareItemId.replace(/'/g, "''").trim();
     const rows: any[] = await prisma.$queryRawUnsafe(`
       SELECT * FROM hardware_inventory_items WHERE id = '${cleanId}' LIMIT 1
@@ -617,6 +677,16 @@ export class HardwareInventoryService {
     const item = rows[0];
     const qty = Number(data.quantity) || 0;
     if (qty <= 0) throw new Error('Issue quantity must be greater than zero.');
+
+    const purchasedByVal = (data.purchasedBy || '').trim();
+    const billNoVal = (data.supplierInvoiceNo || data.billNo || '').trim();
+    const billDateVal = (data.supplierInvoiceDate || data.billDate || '').trim();
+    const issuedToVal = (data.issuedToPerson || data.issuePersonName || '').trim();
+
+    if (!purchasedByVal) throw new Error('Purchased By (who purchased the hardware) is required.');
+    if (!billNoVal) throw new Error('Bill No. is required.');
+    if (!billDateVal) throw new Error('Bill Date is required.');
+    if (!issuedToVal) throw new Error('Issue Person Name is required.');
 
     const stockBefore = Number(item.current_stock) || 0;
     if (stockBefore < qty) {
@@ -633,7 +703,12 @@ export class HardwareInventoryService {
     const movNum = `ISS-${Date.now().toString().slice(-6)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
     const issueRef = sqlStringOrNull(data.issueReference);
-    const issuedTo = sqlStringOrNull(data.issuedToPerson);
+    const issuedTo = sqlStringOrNull(issuedToVal);
+    const purchasedBySql = sqlStringOrNull(purchasedByVal);
+    const vendIdSql = sqlStringOrNull(data.vendorId);
+    const vendNameSql = sqlStringOrNull(data.vendorName);
+    const billNoSql = sqlStringOrNull(billNoVal);
+    const billDateSql = `'${escapeSql(billDateVal)}'::TIMESTAMPTZ`;
     const notes = sqlStringOrNull(data.notes);
 
     const cleanWarehouse = escapeSql(data.warehouse || item.warehouse || 'DELHI');
@@ -662,12 +737,16 @@ export class HardwareInventoryService {
         id, movement_number, hardware_item_id, sku, hardware_name, item_name,
         material, warehouse, movement_type, movement_date, quantity,
         stock_before, stock_after, unit, unit_cost, total_value, total_valuation,
-        issue_reference, issued_to_person, notes, created_at
+        supplier_invoice_no, vendor_invoice_no, supplier_invoice_date,
+        purchased_by, vendor_id, vendor_name,
+        issue_reference, work_order_ref, issued_to_person, notes, created_at
       ) VALUES (
         '${movId}', '${movNum}', '${cleanId}', '${cleanSku}', '${cleanName}', '${cleanName}',
         '${cleanMaterial}', '${cleanWarehouse}', 'ISSUE', ${movDateSql}, ${qty},
         ${stockBefore}, ${stockAfter}, '${cleanUnit}', ${unitCost}, ${totalVal}, ${totalVal},
-        ${issueRef}, ${issuedTo}, ${notes}, NOW()
+        ${billNoSql}, ${billNoSql}, ${billDateSql},
+        ${purchasedBySql}, ${vendIdSql}, ${vendNameSql},
+        ${issueRef}, ${issueRef}, ${issuedTo}, ${notes}, NOW()
       )
     `);
 
@@ -687,7 +766,7 @@ export class HardwareInventoryService {
       module: 'Warehouse',
       entityType: 'HardwareStockMovement',
       entityId: movId,
-      newData: { sku: cleanSku, quantity: qty, stockAfter, issueReference: data.issueReference },
+      newData: { sku: cleanSku, quantity: qty, stockAfter, purchasedBy: purchasedByVal, billNo: billNoVal, billDate: billDateVal, issuedToPerson: issuedToVal, issueReference: data.issueReference },
     }).catch(() => {});
 
     return { item: mappedItem, movement };
@@ -705,7 +784,7 @@ export class HardwareInventoryService {
     limit?: number;
   }) {
     const page = Math.max(1, Number(params.page) || 1);
-    const limit = Math.max(1, Math.min(100, Number(params.limit) || 25));
+    const limit = Math.max(1, Math.min(5000, Number(params.limit) || 100));
     const offset = (page - 1) * limit;
 
     const conditions: string[] = ["1=1"];
