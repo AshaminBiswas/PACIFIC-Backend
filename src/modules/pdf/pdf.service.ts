@@ -853,7 +853,9 @@ export const pdfService = {
         let widthStr = '';
         let depthStr = '';
         let heightStr = '';
-        let cubicleSize = isHardware ? '' : (it.cubicleSize || fallbackSpecs.cubicleSize || '');
+        let cubicleSize = isHardware
+          ? (typeof it.cubicleSize === 'string' ? it.cubicleSize.trim() : '')
+          : (it.cubicleSize || fallbackSpecs.cubicleSize || '');
         let doorSize = isHardware ? undefined : (it.doorSize || fallbackSpecs.doorSize);
         let overallHeight = isHardware ? undefined : (it.overallHeight || fallbackSpecs.overallHeight);
 
@@ -916,7 +918,7 @@ export const pdfService = {
         const displayDesc = cleanDescription(it.description);
         const customNotes = customSpecs.notes || (it as any).notes;
 
-        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : 'Dimensions';
+        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
         const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
         const showDoor = !isCustom && !isHardware && !isUrinal && doorSize && !doorSize.toLowerCase().includes('n/a') && !doorSize.toLowerCase().includes('divider screen');
 
@@ -930,7 +932,8 @@ export const pdfService = {
         const hasSpecs = Boolean(
           isLocker ||
           showCustomModel ||
-          (!isHardware && (it.make || boardType || boardThickness || boardColor || cubicleSize || doorSize || overallHeight || hardwarePackage)) ||
+          cubicleSize ||
+          (!isHardware && (it.make || boardType || boardThickness || boardColor || doorSize || overallHeight || hardwarePackage)) ||
           customNotes
         );
 
@@ -959,7 +962,7 @@ export const pdfService = {
                     ${(!isHardware && boardType) ? `<div>• <strong>${isCustom ? 'Material / Board' : 'Board Type'}:</strong> ${boardType}</div>` : ''}
                     ${(!isHardware && boardThickness) ? `<div>• <strong>Board Thickness:</strong> ${boardThickness}</div>` : ''}
                     ${(!isHardware && boardColor) ? `<div>• <strong>Color / Finish:</strong> ${boardColor}</div>` : ''}
-                    ${(!isHardware && cubicleSize) ? `<div>• <strong>${sizeLabel}:</strong> ${cubicleSize}</div>` : ''}
+                    ${cubicleSize ? `<div>• <strong>${sizeLabel}:</strong> ${cubicleSize}</div>` : ''}
                     ${(!isHardware && showDoor) ? `<div>• <strong>${doorLabel}:</strong> ${doorSize}</div>` : ''}
                     ${(!isHardware && overallHeight) ? `<div>• <strong>Overall Height:</strong> ${overallHeight}</div>` : ''}
                     ${(!isHardware && hardwarePackage) ? `<div>• <strong>Hardware Package:</strong> ${hardwarePackage}</div>` : ''}
@@ -2141,7 +2144,9 @@ export const pdfService = {
             let heightStr = '';
             let displayOverallSize = '';
             let displayCompSize = '';
-            let displaySize = isHardware ? '' : (item.cubicleSize || '');
+            let displaySize = isHardware
+              ? (typeof item.cubicleSize === 'string' ? item.cubicleSize.trim() : '')
+              : (item.cubicleSize || '');
             let displayDoor = isHardware ? undefined : item.doorSize;
             let displayHeight = isHardware ? undefined : item.overallHeight;
 
@@ -2186,7 +2191,7 @@ export const pdfService = {
             const displayHardware = item.hardwarePackage || customSpecs.hardwareType || customSpecs.hardwarePackage;
             const displayNotes = customSpecs.notes || (item as any).notes;
 
-            const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : 'Dimensions';
+            const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
             const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
             const showDoor = !isCustom && !isHardware && !isUrinal && displayDoor && !displayDoor.toLowerCase().includes('n/a') && !displayDoor.toLowerCase().includes('divider screen');
             const showHardware = Boolean(
@@ -2236,7 +2241,7 @@ export const pdfService = {
               if (!isHardware && displayBoardColor && displayBoardColor.trim()) {
                 specItems.push(`<div>• <strong>Color / Finish:</strong> ${displayBoardColor.trim()}</div>`);
               }
-              if (!isHardware && displaySize && displaySize.trim()) {
+              if (displaySize && displaySize.trim()) {
                 specItems.push(`<div>• <strong>${sizeLabel}:</strong> ${displaySize.trim()}</div>`);
               }
               if (!isHardware && showDoor && displayDoor && displayDoor.trim()) {
@@ -3099,7 +3104,9 @@ export const pdfService = {
         let widthStr = '';
         let depthStr = '';
         let heightStr = '';
-        let cubicleSize = isHardware ? '' : (it.cubicleSize || fallbackSpecs.cubicleSize || '');
+        let cubicleSize = isHardware
+          ? (typeof it.cubicleSize === 'string' ? it.cubicleSize.trim() : '')
+          : (it.cubicleSize || fallbackSpecs.cubicleSize || '');
         let doorSize = isHardware ? undefined : (it.doorSize || fallbackSpecs.doorSize);
         let overallHeight = isHardware ? undefined : (it.overallHeight || fallbackSpecs.overallHeight);
 
@@ -3161,12 +3168,12 @@ export const pdfService = {
         const hardwarePackage = showHardware ? rawHardware : undefined;
         const displayDesc = cleanDescription(it.description);
 
-        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : 'Dimensions';
+        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
         const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
         const showDoor = !isCustom && !isHardware && !isUrinal && doorSize && !doorSize.toLowerCase().includes('n/a') && !doorSize.toLowerCase().includes('divider screen');
 
         const hasSpecs = Boolean(
-          isLocker || (!isHardware && (it.make || boardType || boardThickness || boardColor || cubicleSize || doorSize || overallHeight || hardwarePackage))
+          isLocker || Boolean(cubicleSize) || (!isHardware && (it.make || boardType || boardThickness || boardColor || doorSize || overallHeight || hardwarePackage))
         );
 
         return `
@@ -3191,7 +3198,7 @@ export const pdfService = {
                     ${(!isHardware && boardType) ? `<div>• <strong>Board Type:</strong> ${boardType}</div>` : ''}
                     ${(!isHardware && boardThickness) ? `<div>• <strong>Board Thickness:</strong> ${boardThickness}</div>` : ''}
                     ${(!isHardware && boardColor) ? `<div>• <strong>Board Color:</strong> ${boardColor}</div>` : ''}
-                    ${(!isHardware && cubicleSize) ? `<div>• <strong>${sizeLabel}:</strong> ${cubicleSize}</div>` : ''}
+                    ${cubicleSize ? `<div>• <strong>${sizeLabel}:</strong> ${cubicleSize}</div>` : ''}
                     ${(!isHardware && showDoor) ? `<div>• <strong>${doorLabel}:</strong> ${doorSize}</div>` : ''}
                     ${(!isHardware && overallHeight) ? `<div>• <strong>Overall Height:</strong> ${overallHeight}</div>` : ''}
                     ${(!isHardware && hardwarePackage) ? `<div>• <strong>Hardware Package:</strong> ${hardwarePackage}</div>` : ''}

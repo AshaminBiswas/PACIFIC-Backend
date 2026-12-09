@@ -4,7 +4,7 @@ import { auditService } from '../audit/audit.service';
 export const crmService = {
   async listCustomers(query: { page?: number; limit?: number; search?: string; status?: string }) {
     const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
     const where: any = {
@@ -19,8 +19,20 @@ export const crmService = {
         { legalName: { contains: query.search, mode: 'insensitive' } },
         { tradeName: { contains: query.search, mode: 'insensitive' } },
         { gstin: { contains: query.search, mode: 'insensitive' } },
+        { pan: { contains: query.search, mode: 'insensitive' } },
         { email: { contains: query.search, mode: 'insensitive' } },
         { phone: { contains: query.search, mode: 'insensitive' } },
+        {
+          contacts: {
+            some: {
+              OR: [
+                { name: { contains: query.search, mode: 'insensitive' } },
+                { phone: { contains: query.search, mode: 'insensitive' } },
+                { email: { contains: query.search, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
       ];
     }
 

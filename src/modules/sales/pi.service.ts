@@ -955,7 +955,7 @@ export const piService = {
             boardType: isHardware ? undefined : (it.boardType || (it as any).customSpecsJson?.boardType || undefined),
             boardThickness: isHardware ? undefined : ((isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || (it as any).customSpecsJson?.boardThickness || undefined),
             boardColor: isHardware ? undefined : (it.boardColor || (it as any).customSpecsJson?.boardColor || undefined),
-            cubicleSize: isHardware ? undefined : ((isLocker ? cubicleSize : it.cubicleSize) || undefined),
+            cubicleSize: ((isLocker ? cubicleSize : it.cubicleSize) || undefined),
             doorSize: isHardware ? undefined : ((isLocker ? doorSize : it.doorSize) || undefined),
             overallHeight: isHardware ? undefined : ((isLocker ? overallHeight : it.overallHeight) || undefined),
             hardwarePackage: it.hardwarePackage || (it as any).customSpecsJson?.hardwarePackage || undefined,
