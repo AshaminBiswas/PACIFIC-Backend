@@ -166,14 +166,24 @@ export const packingListsService = {
         natureOfPacket: it.natureOfPacket || null,
       }));
     } else if (linkedOrder && data.autoExplodeBom) {
-      // Auto-explode BOM for all items in order
+      // Auto-explode BOM for all items in order (batched BOM lookup avoids N+1 queries)
+      const orderProductIds = Array.from(
+        new Set(linkedOrder.items.map((item: any) => item.productId).filter(Boolean) as string[])
+      );
+      const allBoms = orderProductIds.length
+        ? await prisma.productBom.findMany({ where: { productId: { in: orderProductIds } } })
+        : [];
+      const bomsByProduct = new Map<string, typeof allBoms>();
+      for (const b of allBoms) {
+        const list = bomsByProduct.get(b.productId) || [];
+        list.push(b);
+        bomsByProduct.set(b.productId, list);
+      }
+
       let sNo = 1;
       for (const orderItem of linkedOrder.items) {
         const orderQty = Number(orderItem.quantity) || 1;
-        // Check if BOM exists for product
-        const boms = orderItem.productId
-          ? await prisma.productBom.findMany({ where: { productId: orderItem.productId } })
-          : [];
+        const boms = orderItem.productId ? (bomsByProduct.get(orderItem.productId) || []) : [];
 
         if (boms.length > 0) {
           for (const b of boms) {

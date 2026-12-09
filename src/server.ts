@@ -66,6 +66,10 @@ const startServer = async () => {
         const { MailOutboxWorker } = await import('./modules/mail/mail.worker');
         await MailOutboxWorker.getInstance().stop(4000);
       } catch {}
+      try {
+        const { closeSharedBrowser } = await import('./utils/htmlToPdf');
+        await closeSharedBrowser();
+      } catch {}
       await disconnectDatabases();
       process.exit(0);
     });

@@ -87,59 +87,84 @@ export const invoicesService = {
       prisma.invoice.count({ where }),
     ]);
 
-    // Enhance items with customer name and advance info if metadata is present
-    const enhancedItems = await Promise.all(
-      items.map(async (inv) => {
-        const meta = tryParseMetadata(inv.notes);
-        let customerName = (inv.order as any)?.customer?.legalName;
-        let companyProfileId = (inv.order as any)?.companyProfileId || meta?.companyProfileId;
-        let branchName = (inv.order as any)?.companyProfile?.companyName;
-
-        if (!customerName && meta?.billTo?.partyName) {
-          customerName = meta.billTo.partyName;
-        }
-
-        if (inv.proformaInvoiceId) {
-          const pi = await prisma.proformaInvoice.findUnique({
-            where: { id: inv.proformaInvoiceId },
-            include: { customer: true, companyProfile: true },
-          });
-          if (pi) {
-            if (!customerName) customerName = pi.customer?.legalName;
-            if (!branchName) branchName = pi.companyProfile?.companyName;
-            if (!companyProfileId) companyProfileId = pi.companyProfileId;
-          }
-        }
-
-        if (!customerName && meta?.customerId) {
-          const cust = await prisma.businessParty.findUnique({
-            where: { id: meta.customerId },
-            select: { legalName: true },
-          });
-          if (cust?.legalName) customerName = cust.legalName;
-        }
-
-        if (!branchName && companyProfileId) {
-          const comp = await prisma.companyProfile.findUnique({
-            where: { id: companyProfileId },
-            select: { companyName: true, state: true, entityCode: true },
-          });
-          if (comp) {
-            branchName = comp.companyName;
-          }
-        }
-
-        return {
-          ...inv,
-          companyProfileId,
-          customer: customerName ? { legalName: customerName } : (inv.order as any)?.customer,
-          companyProfile: branchName
-            ? { id: companyProfileId, companyName: branchName }
-            : (inv.order as any)?.companyProfile,
-          metadata: meta,
-        };
-      })
+    // Batch-resolve linked PI, customer, and branch records in parallel (avoids 3N sequential queries)
+    const metas = items.map((inv) => tryParseMetadata(inv.notes));
+    const piIds = Array.from(new Set(items.map((inv) => inv.proformaInvoiceId).filter(Boolean) as string[]));
+    const custIds = Array.from(new Set(metas.map((m) => m?.customerId).filter(Boolean) as string[]));
+    const compIds = Array.from(
+      new Set(
+        items
+          .map((inv, idx) => (inv.order as any)?.companyProfileId || metas[idx]?.companyProfileId)
+          .filter(Boolean) as string[]
+      )
     );
+
+    const [pis, customers, companies] = await Promise.all([
+      piIds.length
+        ? prisma.proformaInvoice.findMany({
+            where: { id: { in: piIds } },
+            include: { customer: true, companyProfile: true },
+          })
+        : Promise.resolve([]),
+      custIds.length
+        ? prisma.businessParty.findMany({
+            where: { id: { in: custIds } },
+            select: { id: true, legalName: true },
+          })
+        : Promise.resolve([]),
+      compIds.length
+        ? prisma.companyProfile.findMany({
+            where: { id: { in: compIds } },
+            select: { id: true, companyName: true, state: true, entityCode: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const piMap = new Map(pis.map((p) => [p.id, p]));
+    const customerMap = new Map(customers.map((c) => [c.id, c]));
+    const companyMap = new Map(companies.map((c) => [c.id, c]));
+
+    const enhancedItems = items.map((inv, idx) => {
+      const meta = metas[idx];
+      let customerName = (inv.order as any)?.customer?.legalName;
+      let companyProfileId = (inv.order as any)?.companyProfileId || meta?.companyProfileId;
+      let branchName = (inv.order as any)?.companyProfile?.companyName;
+
+      if (!customerName && meta?.billTo?.partyName) {
+        customerName = meta.billTo.partyName;
+      }
+
+      if (inv.proformaInvoiceId) {
+        const pi = piMap.get(inv.proformaInvoiceId);
+        if (pi) {
+          if (!customerName) customerName = pi.customer?.legalName;
+          if (!branchName) branchName = pi.companyProfile?.companyName;
+          if (!companyProfileId) companyProfileId = pi.companyProfileId;
+        }
+      }
+
+      if (!customerName && meta?.customerId) {
+        const cust = customerMap.get(meta.customerId);
+        if (cust?.legalName) customerName = cust.legalName;
+      }
+
+      if (!branchName && companyProfileId) {
+        const comp = companyMap.get(companyProfileId);
+        if (comp) {
+          branchName = comp.companyName;
+        }
+      }
+
+      return {
+        ...inv,
+        companyProfileId,
+        customer: customerName ? { legalName: customerName } : (inv.order as any)?.customer,
+        companyProfile: branchName
+          ? { id: companyProfileId, companyName: branchName }
+          : (inv.order as any)?.companyProfile,
+        metadata: meta,
+      };
+    });
 
     return { items: enhancedItems, total, page, limit, totalPages: Math.ceil(total / limit) };
   },

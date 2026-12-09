@@ -9,7 +9,6 @@ const router = Router();
 // Standard auth routes
 router.post('/login', validate(loginSchema), authController.login);
 router.post('/register', validate(registerSchema), authController.register);
-router.post('/super-admin', authController.createSuperAdmin);
 router.post('/refresh', authController.refresh);
 router.post('/logout', requireAuth, authController.logout);
 router.get('/me', requireAuth, authController.getMe);

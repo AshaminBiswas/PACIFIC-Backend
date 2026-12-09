@@ -276,7 +276,6 @@ app.use(`${prefix}/employees`, employeeManagementRoutes);
 app.use(`${prefix}/roles`, rolesRoutes);
 app.use(`${prefix}/users`, usersRoutes);
 app.use(`${prefix}/up`, upRoutes);
-app.use(`${prefix}/up/employees`, upEmployeeRoutes);
 app.use(`${prefix}/up-employees`, upEmployeeRoutes);
 app.use(`${prefix}/wacrm`, wacrmRoutes);
 app.use(`${prefix}/mail`, mailRoutes);
