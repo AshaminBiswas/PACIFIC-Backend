@@ -189,6 +189,9 @@ export const ordersService = {
       const overallHeight = it.overallHeight || fallbackSpecs.overallHeight || (it.customSpecsJson as any)?.overallHeight || null;
       const hardwarePackage = it.hardwarePackage || fallbackSpecs.hardwarePackage || (it.customSpecsJson as any)?.hardwarePackage || null;
 
+      const customSpecs = (it.customSpecsJson as any) || (it.specsJson as any) || {};
+      const isCustom = Boolean(it.isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom' || it.systemCategory === 'custom');
+      const systemCategory = it.systemCategory || customSpecs.systemCategory || (isCustom ? 'custom' : undefined);
       const specsJson = {
         boardType,
         boardThickness,
@@ -197,6 +200,8 @@ export const ordersService = {
         doorSize,
         overallHeight,
         hardwarePackage,
+        ...(isCustom ? { isCustom: true } : {}),
+        ...(systemCategory ? { systemCategory } : {}),
       };
 
       return {
@@ -334,6 +339,9 @@ export const ordersService = {
       const overallHeight = it.overallHeight || fallbackSpecs.overallHeight || null;
       const hardwarePackage = it.hardwarePackage || fallbackSpecs.hardwarePackage || null;
 
+      const customSpecs = (it.customSpecsJson as any) || (it.specsJson as any) || {};
+      const isCustom = Boolean(it.isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom' || it.systemCategory === 'custom');
+      const systemCategory = it.systemCategory || customSpecs.systemCategory || (isCustom ? 'custom' : undefined);
       const specsJson = {
         boardType,
         boardThickness,
@@ -342,6 +350,8 @@ export const ordersService = {
         doorSize,
         overallHeight,
         hardwarePackage,
+        ...(isCustom ? { isCustom: true } : {}),
+        ...(systemCategory ? { systemCategory } : {}),
       };
 
       return {
@@ -484,6 +494,9 @@ export const ordersService = {
       const overallHeight = it.overallHeight || fallbackSpecs.overallHeight || it.specsJson?.overallHeight || null;
       const hardwarePackage = it.hardwarePackage || fallbackSpecs.hardwarePackage || it.specsJson?.hardwarePackage || null;
 
+      const customSpecs = (it.customSpecsJson as any) || (it.specsJson as any) || {};
+      const isCustom = Boolean(it.isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom' || it.systemCategory === 'custom');
+      const systemCategory = it.systemCategory || customSpecs.systemCategory || (isCustom ? 'custom' : undefined);
       const specsJson = {
         boardType,
         boardThickness,
@@ -492,6 +505,8 @@ export const ordersService = {
         doorSize,
         overallHeight,
         hardwarePackage,
+        ...(isCustom ? { isCustom: true } : {}),
+        ...(systemCategory ? { systemCategory } : {}),
       };
 
       return {
@@ -1099,6 +1114,9 @@ export const ordersService = {
         doorSize: it.doorSize || undefined,
         overallHeight: it.overallHeight || undefined,
         hardwarePackage: it.hardwarePackage || undefined,
+        specsJson: it.specsJson || undefined,
+        isCustom: Boolean((it.specsJson as any)?.isCustom || (it.specsJson as any)?.systemCategory === 'custom'),
+        systemCategory: (it.specsJson as any)?.systemCategory || undefined,
       })),
       subtotal: Number(order.subtotal) || 0,
       freightAmount: Number(order.freightAmount) || 0,
@@ -1361,6 +1379,9 @@ export const ordersService = {
         const overallHeight = it.overallHeight || fallbackSpecs.overallHeight || it.specsJson?.overallHeight || null;
         const hardwarePackage = it.hardwarePackage || fallbackSpecs.hardwarePackage || it.specsJson?.hardwarePackage || null;
 
+        const customSpecs = (it.specsJson as any) || (it.customSpecsJson as any) || {};
+        const isCustom = Boolean(it.isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom' || it.systemCategory === 'custom');
+        const systemCategory = it.systemCategory || customSpecs.systemCategory || (isCustom ? 'custom' : undefined);
         const specsJson = {
           boardType,
           boardThickness,
@@ -1369,6 +1390,8 @@ export const ordersService = {
           doorSize,
           overallHeight,
           hardwarePackage,
+          ...(isCustom ? { isCustom: true } : {}),
+          ...(systemCategory ? { systemCategory } : {}),
         };
 
         return {

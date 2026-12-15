@@ -745,6 +745,8 @@ export const pdfService = {
           const v = part.substring(colonIdx + 1).trim();
           if (k === 'model') res.customModelName = v;
           if (k === 'make') res.make = v;
+          if (k === 'category') res.systemCategory = v.toLowerCase();
+          if (k === 'type') res.itemType = v.toLowerCase();
           if (k.includes('board') && !k.includes('color') && !k.includes('thick')) res.boardType = v;
           if (k.includes('thick')) res.boardThickness = v;
           if (k.includes('color')) res.boardColor = v;
@@ -838,9 +840,16 @@ export const pdfService = {
         const customModel = (it as any).customModelName || (it as any).modelName || customSpecs.customModelName || (it as any).model?.title;
 
         const isHardware = isHardwareItem(it, data);
-        const isCustom = !isHardware && Boolean((it as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom');
+        const isCustom = !isHardware && Boolean(
+          (it as any).isCustom ||
+          customSpecs.isCustom ||
+          customSpecs.systemCategory === 'custom' ||
+          (it as any).systemCategory === 'custom' ||
+          fallbackSpecs.systemCategory === 'custom' ||
+          fallbackSpecs.itemType === 'custom'
+        );
         const isLocker = isLockerItem(it, data);
-        const isUrinal = !isHardware && !isLocker && Boolean(
+        const isUrinal = !isHardware && !isLocker && !isCustom && Boolean(
           (it as any).systemCategory === 'ump' ||
           customSpecs.systemCategory === 'ump' ||
           descLower.includes('urinal') ||
@@ -918,7 +927,7 @@ export const pdfService = {
         const displayDesc = cleanDescription(it.description);
         const customNotes = customSpecs.notes || (it as any).notes;
 
-        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
+        const sizeLabel = isCustom ? 'Size' : isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
         const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
         const showDoor = !isCustom && !isHardware && !isUrinal && doorSize && !doorSize.toLowerCase().includes('n/a') && !doorSize.toLowerCase().includes('divider screen');
 
@@ -2128,15 +2137,15 @@ export const pdfService = {
 
             const isHardware = isHardwareItem(item, data);
             const isLocker = isLockerItem(item, data);
-            const isUrinal = !isHardware && !isLocker && Boolean(
+            const tierRows = isLocker ? (parseFloat(String(item.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
+            const isCustom = !isHardware && !isLocker && Boolean((item as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom' || (item as any).systemCategory === 'custom');
+            const isUrinal = !isHardware && !isLocker && !isCustom && Boolean(
               (item as any).systemCategory === 'ump' ||
               customSpecs.systemCategory === 'ump' ||
               descLower.includes('urinal') ||
               descLower.includes('ump') ||
               descLower.includes('modesty')
             );
-            const tierRows = isLocker ? (parseFloat(String(item.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
-            const isCustom = !isHardware && Boolean((item as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom');
             const isCubicle = !isHardware && !isUrinal && !isLocker && !isCustom && (descLower.includes('cubicle') || descLower.includes('restroom') || descLower.includes('toilet'));
 
             let widthStr = '';
@@ -2191,7 +2200,7 @@ export const pdfService = {
             const displayHardware = item.hardwarePackage || customSpecs.hardwareType || customSpecs.hardwarePackage;
             const displayNotes = customSpecs.notes || (item as any).notes;
 
-            const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
+            const sizeLabel = isCustom ? 'Size' : isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
             const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
             const showDoor = !isCustom && !isHardware && !isUrinal && displayDoor && !displayDoor.toLowerCase().includes('n/a') && !displayDoor.toLowerCase().includes('divider screen');
             const showHardware = Boolean(
@@ -3037,7 +3046,7 @@ export const pdfService = {
     );
 
     const parseItemSpecs = (desc: string) => {
-      const match = desc.match(/\((Board:.*?)\)/i) || desc.match(/\((.*?Hardware:.*?)\)/i);
+      const match = desc.match(/\(([^)]*?:[^)]*?)\)/s);
       if (!match) return {};
       const parts = match[1].split('|').map((s) => s.trim());
       const res: Record<string, string> = {};
@@ -3046,6 +3055,8 @@ export const pdfService = {
         if (colonIdx !== -1) {
           const k = part.substring(0, colonIdx).trim().toLowerCase();
           const v = part.substring(colonIdx + 1).trim();
+          if (k === 'category') res.systemCategory = v.toLowerCase();
+          if (k === 'type') res.itemType = v.toLowerCase();
           if (k.includes('board') && !k.includes('color') && !k.includes('thick')) res.boardType = v;
           if (k.includes('thick')) res.boardThickness = v;
           if (k.includes('color')) res.boardColor = v;
@@ -3074,6 +3085,7 @@ export const pdfService = {
         .replace(/\s*\|\s*Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*/gi, '')
         .replace(/Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*\s*\|\s*/gi, '')
         .replace(/Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*/gi, '')
+        .replace(/\s*\(\s*(?:Model|Make|Board|Material|Color|Size|Door|Height|Hardware|Type|Category)\s*:[\s\S]*?\)/gi, '')
         .replace(/\s*\((Board:.*?)\)/gi, '')
         .replace(/\s*\((.*?Hardware:.*?)\)/gi, '')
         .replace(/\(\s*\|\s*/g, '(')
@@ -3085,13 +3097,20 @@ export const pdfService = {
       .map((it, idx) => {
         const fallbackSpecs = parseItemSpecs(it.description);
         const customSpecs = ((it as any).specsJson as any) || ((it as any).customSpecsJson as any) || {};
-        const isCustom = Boolean((it as any).isCustom || customSpecs.isCustom || customSpecs.systemCategory === 'custom');
         const descLower = (it.description || '').toLowerCase();
         const customModel = (it as any).customModelName || (it as any).modelName || customSpecs.customModelName || (it as any).model?.title;
 
         const isHardware = isHardwareItem(it, data);
         const isLocker = isLockerItem(it, data);
-        const isUrinal = !isHardware && !isLocker && Boolean(
+        const isCustom = !isHardware && !isLocker && Boolean(
+          (it as any).isCustom ||
+          customSpecs.isCustom ||
+          customSpecs.systemCategory === 'custom' ||
+          (it as any).systemCategory === 'custom' ||
+          fallbackSpecs.systemCategory === 'custom' ||
+          fallbackSpecs.itemType === 'custom'
+        );
+        const isUrinal = !isHardware && !isLocker && !isCustom && Boolean(
           (it as any).systemCategory === 'ump' ||
           customSpecs.systemCategory === 'ump' ||
           descLower.includes('urinal') ||
@@ -3168,7 +3187,7 @@ export const pdfService = {
         const hardwarePackage = showHardware ? rawHardware : undefined;
         const displayDesc = cleanDescription(it.description);
 
-        const sizeLabel = isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
+        const sizeLabel = isCustom ? 'Size' : isUrinal ? 'Partition Size' : isLocker ? 'Locker Dimension' : isCubicle ? 'Cubicle / Depth Size' : isHardware ? 'Size / Dimensions' : 'Dimensions';
         const doorLabel = isLocker ? 'Compartment / Door' : 'Door Size';
         const showDoor = !isCustom && !isHardware && !isUrinal && doorSize && !doorSize.toLowerCase().includes('n/a') && !doorSize.toLowerCase().includes('divider screen');
 

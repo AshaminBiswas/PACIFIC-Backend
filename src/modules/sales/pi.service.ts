@@ -883,9 +883,22 @@ export const piService = {
         },
         items: pi.items.map((it: any) => {
           const customSpecs = ((it as any).customSpecsJson as any) || {};
+          const isCustomFromDesc = /\(\s*[^)]*\b(?:category|type)\s*:\s*custom\b[^)]*\)/i.test(it.description || '');
+          const hasCustomScope = (pi.terms || []).some((t: any) => String(t?.text || '').includes('[PI_SCOPE:CUSTOM]'));
           const modelName = ((it as any).customModelName || (it as any).modelName || customSpecs.customModelName || customSpecs.modelName || '').trim();
           const isHardware = isHardwareItem(it, pi);
           const isLocker = isLockerItem(it, pi);
+          const isBoardLine =
+            ['4823', '4411'].includes(String(it.hsnSac || '').trim()) ||
+            ['SQFT', 'SHEET'].includes(String(it.unit || '').toUpperCase().trim());
+          const resolvedIsCustom = !isHardware && !isLocker && Boolean(
+            (it as any).isCustom ||
+            customSpecs.isCustom ||
+            customSpecs.systemCategory === 'custom' ||
+            (it as any).systemCategory === 'custom' ||
+            isCustomFromDesc ||
+            (hasCustomScope && !isBoardLine)
+          );
 
           const matchedLockerModel = isLocker
             ? lockerCatalogModels.find((m) =>
@@ -961,10 +974,11 @@ export const piService = {
             hardwarePackage: it.hardwarePackage || (it as any).customSpecsJson?.hardwarePackage || undefined,
             customModelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).customModelName || (it as any).modelName || (it as any).customSpecsJson?.customModelName || undefined)),
             modelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).modelName || (it as any).customModelName || (it as any).customSpecsJson?.modelName || undefined)),
-            isCustom: !isHardware && Boolean((it as any).isCustom || (it as any).customSpecsJson?.isCustom || (it as any).systemCategory === 'custom'),
+            isCustom: resolvedIsCustom,
             customSpecsJson: {
               ...customSpecs,
-              systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : customSpecs.systemCategory,
+              isCustom: resolvedIsCustom || undefined,
+              systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : customSpecs.systemCategory),
               width: isLocker ? `${cleanW}mm` : customSpecs.width,
               depth: isLocker ? `${cleanD}mm` : customSpecs.depth,
               height: isLocker ? `${compH}mm` : customSpecs.height,
@@ -974,7 +988,7 @@ export const piService = {
               customModelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.customModelName,
               modelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.modelName,
             },
-            systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : ((it as any).systemCategory || customSpecs.systemCategory || undefined),
+            systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : ((it as any).systemCategory || customSpecs.systemCategory || undefined)),
           };
         }),
       taxSummary: pi.taxSummary.map((ts) => ({
@@ -1701,7 +1715,15 @@ export const piService = {
         );
       const isLocker = isLockerItem(it, quotation);
 
+      const isCustomItem = !isHardware && !isLocker && Boolean(
+        it.isCustom ||
+        it.customSpecsJson?.isCustom ||
+        it.customSpecsJson?.systemCategory === 'custom' ||
+        it.systemCategory === 'custom'
+      );
+
       const specs: string[] = [];
+      if (isCustomItem) specs.push('Category: custom');
       if (it.boardType) specs.push(`Board: ${it.boardType}`);
       if (it.boardThickness) specs.push(`Thickness: ${it.boardThickness}`);
       if (it.boardColor && it.boardColor.toLowerCase() !== 'not confirmed') specs.push(`Color: ${it.boardColor}`);
