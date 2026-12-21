@@ -15,6 +15,7 @@ export const dashboardService = {
         totalInvoices,
         paidInvoices,
         configuratorDesigns,
+        totalCustomers,
       ] = await Promise.all([
         prisma.product.count({ where: { isActive: true } }),
         prisma.lead.count(),
@@ -26,7 +27,33 @@ export const dashboardService = {
         prisma.invoice.count(),
         prisma.invoice.count({ where: { status: 'PAID' } }),
         prisma.configuratorDesign.count(),
+        prisma.businessParty.count({ where: { partyType: { in: ['CUSTOMER', 'BOTH'] } } }),
       ]);
+
+      const [
+        websiteProductsRes,
+        blogsRes,
+        solutionsRes,
+        heroImagesRes,
+        pageBannersRes,
+        catalogsRes,
+        testimonialsRes,
+        faqsRes,
+        visitorLeadsRes,
+      ] = await Promise.allSettled([
+        prisma.websiteProduct.count(),
+        prisma.blog.count(),
+        prisma.solution.count(),
+        prisma.heroImage.count(),
+        prisma.pageBanner.count(),
+        prisma.catalog.count(),
+        prisma.testimonial.count(),
+        prisma.faq.count(),
+        prisma.visitorLead.count(),
+      ]);
+
+      const settledCount = (res: PromiseSettledResult<number>) =>
+        res.status === 'fulfilled' ? res.value : 0;
 
       // Revenue summary
       const revenueData = await prisma.invoice.aggregate({
@@ -64,6 +91,19 @@ export const dashboardService = {
           totalInvoices,
           paidInvoices,
           configuratorDesigns,
+          totalCustomers,
+        },
+        cmsCounts: {
+          products: settledCount(websiteProductsRes),
+          blogs: settledCount(blogsRes),
+          solutions: settledCount(solutionsRes),
+          hero_images: settledCount(heroImagesRes),
+          page_banners: settledCount(pageBannersRes),
+          catalogs: settledCount(catalogsRes),
+          contact_queries: totalLeads,
+          feedback: settledCount(testimonialsRes),
+          faqs: settledCount(faqsRes),
+          leads: settledCount(visitorLeadsRes),
         },
         revenue: {
           paid: Number(revenueData._sum.totalAmount || 0),

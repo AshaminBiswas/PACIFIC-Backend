@@ -2,17 +2,19 @@ import { Request, Response, NextFunction } from 'express';
 import { authService } from './auth.service';
 import { AuthRequest } from '../../middleware/auth.middleware';
 
+const REFRESH_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: (process.env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+};
+
 export const authController = {
   async login(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await authService.login(req.body, req);
       if (result.refreshToken) {
-        res.cookie('refreshToken', result.refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'strict',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        res.cookie('refreshToken', result.refreshToken, REFRESH_COOKIE_OPTIONS);
       }
       res.json({ success: true, data: result });
     } catch (err) {
@@ -69,12 +71,7 @@ export const authController = {
 
       const result = await authService.firstTimeVerify2fa(tempToken, code, req);
       if (result.refreshToken) {
-        res.cookie('refreshToken', result.refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'strict',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        res.cookie('refreshToken', result.refreshToken, REFRESH_COOKIE_OPTIONS);
       }
       res.json({ success: true, data: result });
     } catch (err) {
@@ -102,12 +99,7 @@ export const authController = {
 
       const result = await authService.verify2fa(tempToken, code, req);
       if (result.refreshToken) {
-        res.cookie('refreshToken', result.refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'strict',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
+        res.cookie('refreshToken', result.refreshToken, REFRESH_COOKIE_OPTIONS);
       }
       res.json({ success: true, data: result });
     } catch (err) {
@@ -204,12 +196,7 @@ export const authController = {
         return;
       }
       const result = await authService.refreshTokens(token);
-      res.cookie('refreshToken', result.refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
+      res.cookie('refreshToken', result.refreshToken, REFRESH_COOKIE_OPTIONS);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
