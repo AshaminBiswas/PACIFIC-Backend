@@ -409,7 +409,7 @@ export class ExpensesController {
       const query = ExportReportQuerySchema.parse(req.query);
       const { workbook, filename } = await ExpensesService.exportReport(query);
 
-      streamWorkbookToResponse(workbook, filename, res);
+      await streamWorkbookToResponse(workbook, filename, res);
     } catch (err) {
       next(err);
     }

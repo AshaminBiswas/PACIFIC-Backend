@@ -10,10 +10,7 @@ import {
 import { AppError } from '../../middleware/error.middleware';
 import prisma from '../../config/database';
 import {
-  buildDayWiseWorkbook,
-  buildWeekWiseWorkbook,
-  buildMonthWiseWorkbook,
-  buildYearWiseWorkbook,
+  buildExpenseLedgerWorkbook,
   paiseToRupees,
 } from './expenses-export.service';
 import { auditService } from '../audit/audit.service';
@@ -1569,7 +1566,7 @@ export class ExpensesService {
     };
   }
 
-  // ─── 13. Build Excel Reports (Day / Week / Month / Year) ──────────────────────
+  // ─── 13. Build Single-Sheet Cash Ledger Report (Day / Week / Month / Year) ─
   static async exportReport(query: {
     period: 'day' | 'week' | 'month' | 'year';
     branchId?: string;
@@ -1582,371 +1579,113 @@ export class ExpensesService {
       ? await prisma.branch.findUnique({ where: { id: query.branchId } })
       : null;
     const branchName = branch ? branch.name : 'All Branches (Consolidated)';
+    const branchFilter = query.branchId ? { branchId: query.branchId } : {};
+
+    let periodStart: Date;
+    let periodEnd: Date;
+    let periodLabel: string;
+    let filename: string;
 
     if (query.period === 'day') {
       const selectedDate = parseDateOnly(query.date);
       const dateStr = selectedDate.toISOString().split('T')[0];
-
-      const [ledger, topUps, entries, rollups] = await Promise.all([
-        query.branchId
-          ? prisma.expenseDailyLedger.findUnique({
-              where: { branchId_date: { branchId: query.branchId, date: selectedDate } },
-              include: { reconciledBy: true },
-            })
-          : null,
-        prisma.expenseFloatTopUp.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: selectedDate,
-          },
-          include: { branch: true, addedBy: true },
-          orderBy: { createdAt: 'asc' },
-        }),
-        prisma.expenseEntry.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: selectedDate,
-            isVoid: false,
-          },
-          include: { category: true, branch: true, employee: true, addedBy: true, approvedBy: true },
-          orderBy: { time: 'asc' },
-        }),
-        prisma.expenseDailyRollup.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: selectedDate,
-          },
-          include: { category: true },
-        }),
-      ]);
-
-      const categoryTotals = rollups.map((r) => ({
-        categoryName: r.category.name,
-        amount: r.totalAmount,
-        count: r.entryCount,
-      }));
-
-      return {
-        workbook: await buildDayWiseWorkbook({
-          date: dateStr,
-          branchName,
-          ledger,
-          topUps,
-          entries,
-          categoryTotals,
-        }),
-        filename: `Cash_Expenses_Day_${dateStr}_${branch?.code || 'ALL'}.xlsx`,
-      };
-    }
-
-    if (query.period === 'week') {
+      periodStart = selectedDate;
+      periodEnd = selectedDate;
+      periodLabel = `Day (${dateStr})`;
+      filename = `Cash_Ledger_Day_${dateStr}_${branch?.code || 'ALL'}.xlsx`;
+    } else if (query.period === 'week') {
       const start = parseDateOnly(query.startDate);
-      const weekDates: Date[] = [];
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(start);
-        d.setDate(d.getDate() + i);
-        weekDates.push(d);
-      }
-      const endDate = weekDates[6];
-      const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-      const [ledgers, topUps, entries, rollups, categories] = await Promise.all([
-        prisma.expenseDailyLedger.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: start, lte: endDate },
-          },
-        }),
-        prisma.expenseFloatTopUp.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: start, lte: endDate },
-          },
-          include: { branch: true, addedBy: true },
-          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-        }),
-        prisma.expenseEntry.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: start, lte: endDate },
-            isVoid: false,
-          },
-          include: { category: true, branch: true, employee: true, addedBy: true, approvedBy: true },
-          orderBy: [{ date: 'asc' }, { time: 'asc' }],
-        }),
-        prisma.expenseDailyRollup.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: start, lte: endDate },
-          },
-        }),
-        prisma.expenseCategory.findMany({ where: { isDeleted: false } }),
-      ]);
-
-      const days = weekDates.map((d, idx) => {
-        const dStr = d.toISOString().split('T')[0];
-        const dayLedgers = ledgers.filter((l) => l.date.toISOString().split('T')[0] === dStr);
-        const dayEntries = entries.filter((e) => e.date.toISOString().split('T')[0] === dStr);
-        const dayTopUps = topUps.filter((t) => t.date.toISOString().split('T')[0] === dStr);
-
-        const opening = dayLedgers.reduce((sum, l) => sum + l.openingBalance, 0);
-        const received = dayTopUps.reduce((sum, t) => sum + t.amount, 0);
-        const expenses = dayEntries
-          .filter((e) => e.status === 'APPROVED')
-          .reduce((sum, e) => sum + e.amount, 0);
-        const closing = opening + received - expenses;
-        const physical = dayLedgers.length && dayLedgers[0].physicalCashCounted != null
-          ? dayLedgers.reduce((sum, l) => sum + (l.physicalCashCounted || 0), 0)
-          : null;
-        const variance = physical != null ? closing - physical : null;
-
-        return {
-          date: dStr,
-          dayName: dayNames[idx],
-          opening,
-          received,
-          expenses,
-          closing,
-          variance,
-          count: dayEntries.length,
-        };
-      });
-
-      const categoryBreakdown = categories.map((cat) => {
-        const dayAmounts = weekDates.map((d) => {
-          const dStr = d.toISOString().split('T')[0];
-          const matched = rollups.filter(
-            (r) => r.categoryId === cat.id && r.date.toISOString().split('T')[0] === dStr
-          );
-          return matched.reduce((sum, r) => sum + r.totalAmount, 0);
-        });
-        const total = dayAmounts.reduce((a, b) => a + b, 0);
-        return {
-          categoryName: cat.name,
-          dayAmounts,
-          total,
-        };
-      });
-
-      return {
-        workbook: await buildWeekWiseWorkbook({
-          weekLabel: `${start.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`,
-          branchName,
-          days,
-          categoryBreakdown,
-          entries,
-          topUps,
-        }),
-        filename: `Cash_Expenses_Week_${start.toISOString().split('T')[0]}_${branch?.code || 'ALL'}.xlsx`,
-      };
-    }
-
-    if (query.period === 'month') {
+      const endDate = new Date(start);
+      endDate.setUTCDate(endDate.getUTCDate() + 6);
+      const startIso = start.toISOString().split('T')[0];
+      const endIso = endDate.toISOString().split('T')[0];
+      periodStart = start;
+      periodEnd = endDate;
+      periodLabel = `Week (${startIso} to ${endIso})`;
+      filename = `Cash_Ledger_Week_${startIso}_${branch?.code || 'ALL'}.xlsx`;
+    } else if (query.period === 'month') {
       const now = new Date();
       const year = query.year || now.getFullYear();
       const month = query.month || now.getMonth() + 1;
-      const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const monthNames = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December',
+      ];
       const monthName = monthNames[month - 1];
-
-      const daysInMonth = new Date(year, month, 0).getDate();
-      const monthStart = new Date(Date.UTC(year, month - 1, 1));
-      const monthEnd = new Date(Date.UTC(year, month - 1, daysInMonth));
-
-      const [ledgers, topUps, rollups, categories, entries] = await Promise.all([
-        prisma.expenseDailyLedger.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: monthStart, lte: monthEnd },
-          },
-          include: { reconciledBy: true },
-          orderBy: { date: 'asc' },
-        }),
-        prisma.expenseFloatTopUp.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: monthStart, lte: monthEnd },
-          },
-          include: { branch: true, addedBy: true },
-          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-        }),
-        prisma.expenseDailyRollup.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: monthStart, lte: monthEnd },
-          },
-        }),
-        prisma.expenseCategory.findMany({ where: { isDeleted: false }, orderBy: { name: 'asc' } }),
-        prisma.expenseEntry.findMany({
-          where: {
-            ...(query.branchId ? { branchId: query.branchId } : {}),
-            date: { gte: monthStart, lte: monthEnd },
-            isVoid: false,
-          },
-          include: { category: true, branch: true, employee: true, addedBy: true, approvedBy: true },
-          orderBy: [{ date: 'asc' }, { time: 'asc' }],
-        }),
-      ]);
-
-      const categoryNames = categories.map((c) => c.name);
-      const categoryTotals: Record<string, number> = {};
-      categoryNames.forEach((n) => (categoryTotals[n] = 0));
-
-      const days = Array.from({ length: daysInMonth }).map((_, idx) => {
-        const dayNum = idx + 1;
-        const d = new Date(Date.UTC(year, month - 1, dayNum));
-        const dStr = d.toISOString().split('T')[0];
-
-        const dayLedgers = ledgers.filter((l) => l.date.toISOString().split('T')[0] === dStr);
-        const dayTopUps = topUps.filter((t) => t.date.toISOString().split('T')[0] === dStr);
-        const dayRollups = rollups.filter((r) => r.date.toISOString().split('T')[0] === dStr);
-
-        const categoryAmounts: Record<string, number> = {};
-        let dayTotal = 0;
-
-        categories.forEach((cat) => {
-          const match = dayRollups.find((r) => r.categoryId === cat.id);
-          const amt = match ? match.totalAmount : 0;
-          categoryAmounts[cat.name] = amt;
-          categoryTotals[cat.name] = (categoryTotals[cat.name] || 0) + amt;
-          dayTotal += amt;
-        });
-
-        const topUpAmt = dayTopUps.reduce((sum, t) => sum + t.amount, 0);
-        const closing = dayLedgers.reduce((sum, l) => sum + l.closingBalance, 0);
-        const physical = dayLedgers.length && dayLedgers[0].physicalCashCounted != null
-          ? dayLedgers.reduce((sum, l) => sum + (l.physicalCashCounted || 0), 0)
-          : null;
-        const variance = physical != null ? closing - physical : null;
-
-        return {
-          date: dStr,
-          dayNum,
-          categoryAmounts,
-          dayTotal,
-          topUps: topUpAmt,
-          closing,
-          physical,
-          variance,
-        };
-      });
-
-      return {
-        workbook: await buildMonthWiseWorkbook({
-          monthName,
-          year,
-          branchName,
-          categoryNames,
-          days,
-          reconciliations: ledgers,
-          categoryTotals,
-          entries,
-          topUps,
-        }),
-        filename: `Cash_Expenses_Month_${year}-${String(month).padStart(2, '0')}_${branch?.code || 'ALL'}.xlsx`,
-      };
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      periodStart = new Date(Date.UTC(year, month - 1, 1));
+      periodEnd = new Date(Date.UTC(year, month - 1, daysInMonth));
+      periodLabel = `${monthName} ${year}`;
+      filename = `Cash_Ledger_Month_${year}-${String(month).padStart(2, '0')}_${branch?.code || 'ALL'}.xlsx`;
+    } else {
+      const now = new Date();
+      const year = query.year || now.getFullYear();
+      periodStart = new Date(Date.UTC(year, 0, 1));
+      periodEnd = new Date(Date.UTC(year, 11, 31));
+      periodLabel = `Year ${year}`;
+      filename = `Cash_Ledger_Year_${year}_${branch?.code || 'ALL'}.xlsx`;
     }
 
-    // Period === 'year'
-    const now = new Date();
-    const year = query.year || now.getFullYear();
-
-    const [monthlyRollups, ledgers, topUps, categories, entries] = await Promise.all([
-      prisma.expenseMonthlyRollup.findMany({
-        where: {
-          ...(query.branchId ? { branchId: query.branchId } : {}),
-          year,
-        },
-      }),
-      prisma.expenseDailyLedger.findMany({
-        where: {
-          ...(query.branchId ? { branchId: query.branchId } : {}),
-          date: {
-            gte: new Date(Date.UTC(year, 0, 1)),
-            lte: new Date(Date.UTC(year, 11, 31)),
-          },
-        },
-      }),
+    const [
+      topUps,
+      entries,
+      priorFloatSum,
+      priorExpenseSum,
+      allTimeFloatSum,
+      allTimeExpenseSum,
+    ] = await Promise.all([
       prisma.expenseFloatTopUp.findMany({
-        where: {
-          ...(query.branchId ? { branchId: query.branchId } : {}),
-          date: {
-            gte: new Date(Date.UTC(year, 0, 1)),
-            lte: new Date(Date.UTC(year, 11, 31)),
-          },
-        },
+        where: { ...branchFilter, date: { gte: periodStart, lte: periodEnd } },
         include: { branch: true, addedBy: true },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       }),
-      prisma.expenseCategory.findMany({ where: { isDeleted: false }, orderBy: { name: 'asc' } }),
       prisma.expenseEntry.findMany({
-        where: {
-          ...(query.branchId ? { branchId: query.branchId } : {}),
-          date: {
-            gte: new Date(Date.UTC(year, 0, 1)),
-            lte: new Date(Date.UTC(year, 11, 31)),
-          },
-          isVoid: false,
-        },
+        where: { ...branchFilter, date: { gte: periodStart, lte: periodEnd }, isVoid: false },
         include: { category: true, branch: true, employee: true, addedBy: true, approvedBy: true },
-        orderBy: [{ date: 'asc' }, { time: 'asc' }],
+        orderBy: [{ date: 'asc' }, { time: 'asc' }, { createdAt: 'asc' }],
+      }),
+      prisma.expenseFloatTopUp.aggregate({
+        _sum: { amount: true },
+        where: { ...branchFilter, date: { lt: periodStart } },
+      }),
+      prisma.expenseEntry.aggregate({
+        _sum: { amount: true },
+        where: { ...branchFilter, isVoid: false, date: { lt: periodStart } },
+      }),
+      prisma.expenseFloatTopUp.aggregate({
+        _sum: { amount: true },
+        _count: { id: true },
+        where: branchFilter,
+      }),
+      prisma.expenseEntry.aggregate({
+        _sum: { amount: true },
+        _count: { id: true },
+        where: { ...branchFilter, isVoid: false },
       }),
     ]);
 
-    const categoryNames = categories.map((c) => c.name);
-    const annualCategoryTotals: Record<string, number> = {};
-    categoryNames.forEach((n) => (annualCategoryTotals[n] = 0));
-    let annualGrandTotal = 0;
+    const openingBalancePaise = (priorFloatSum._sum.amount || 0) - (priorExpenseSum._sum.amount || 0);
+    const totalFloatInflowsPaise = allTimeFloatSum._sum.amount || 0;
+    const totalExpenseLedgerPaise = allTimeExpenseSum._sum.amount || 0;
 
-    const monthShortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const months = Array.from({ length: 12 }).map((_, idx) => {
-      const monthNum = idx + 1;
-      const monthRollups = monthlyRollups.filter((r) => r.month === monthNum);
-      const categoryAmounts: Record<string, number> = {};
-      let monthTotal = 0;
-
-      categories.forEach((cat) => {
-        const match = monthRollups.find((r) => r.categoryId === cat.id);
-        const amt = match ? match.totalAmount : 0;
-        categoryAmounts[cat.name] = amt;
-        annualCategoryTotals[cat.name] = (annualCategoryTotals[cat.name] || 0) + amt;
-        monthTotal += amt;
-      });
-
-      annualGrandTotal += monthTotal;
-
-      const mTopUps = topUps.filter((t) => t.date.getMonth() + 1 === monthNum);
-      const floatAdded = mTopUps.reduce((sum, t) => sum + t.amount, 0);
-
-      const mLedgers = ledgers.filter((l) => l.date.getMonth() + 1 === monthNum);
-      const endingBalance = mLedgers.length ? mLedgers[mLedgers.length - 1].closingBalance : 0;
-      const netVariance = mLedgers.reduce((sum, l) => sum + (l.variance || 0), 0);
-      const entryCount = monthRollups.reduce((sum, r) => sum + r.entryCount, 0);
-
-      return {
-        monthNum,
-        monthName: monthShortNames[idx],
-        categoryAmounts,
-        monthTotal,
-        floatAdded,
-        endingBalance,
-        netVariance,
-        entryCount,
-      };
+    const workbook = await buildExpenseLedgerWorkbook({
+      branchName,
+      isAllBranches: !query.branchId,
+      periodLabel,
+      periodStartStr: periodStart.toISOString().split('T')[0],
+      openingBalancePaise,
+      topUps,
+      entries,
+      liveBalance: {
+        totalFloatInflowsPaise,
+        totalFloatCount: allTimeFloatSum._count.id || 0,
+        totalExpenseLedgerPaise,
+        totalExpenseCount: allTimeExpenseSum._count.id || 0,
+        currentBalancePaise: totalFloatInflowsPaise - totalExpenseLedgerPaise,
+      },
     });
 
-    return {
-      workbook: await buildYearWiseWorkbook({
-        year,
-        branchName,
-        categoryNames,
-        months,
-        annualCategoryTotals,
-        annualGrandTotal,
-        entries,
-        topUps,
-      }),
-      filename: `Cash_Expenses_Year_${year}_${branch?.code || 'ALL'}.xlsx`,
-    };
+    return { workbook, filename };
   }
 
   // ─── 14. Settings Management ────────────────────────────────────────────────
