@@ -16,7 +16,13 @@ function parseItemSpecs(desc: string) {
     if (colonIdx !== -1) {
       const k = part.substring(0, colonIdx).trim().toLowerCase();
       const v = part.substring(colonIdx + 1).trim();
-      if (k.includes('board') && !k.includes('color') && !k.includes('thick')) res.boardType = v;
+      if (k.includes('board') && !k.includes('color') && !k.includes('thick')) {
+        if (/^\d+(\.\d+)?\s*mm$/i.test(v)) {
+          if (!res.boardThickness) res.boardThickness = v;
+        } else {
+          res.boardType = v;
+        }
+      }
       if (k.includes('thick')) res.boardThickness = v;
       if (k.includes('color')) res.boardColor = v;
       if (k.includes('size') && !k.includes('door')) res.cubicleSize = v;

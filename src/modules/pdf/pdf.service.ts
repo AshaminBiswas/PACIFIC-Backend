@@ -747,7 +747,13 @@ export const pdfService = {
           if (k === 'make') res.make = v;
           if (k === 'category') res.systemCategory = v.toLowerCase();
           if (k === 'type') res.itemType = v.toLowerCase();
-          if (k.includes('board') && !k.includes('color') && !k.includes('thick')) res.boardType = v;
+          if (k.includes('board') && !k.includes('color') && !k.includes('thick')) {
+            if (/^\d+(\.\d+)?\s*mm$/i.test(v)) {
+              if (!res.boardThickness) res.boardThickness = v;
+            } else {
+              res.boardType = v;
+            }
+          }
           if (k.includes('thick')) res.boardThickness = v;
           if (k.includes('color')) res.boardColor = v;
           if (k.includes('size') && !k.includes('door')) res.cubicleSize = v;
@@ -906,7 +912,8 @@ export const pdfService = {
           cubicleSize = it.cubicleSize || customDims || fallbackSpecs.cubicleSize;
         }
 
-        const boardType = !isHardware ? (it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType) : undefined;
+        const rawBoardType = !isHardware ? (it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType) : undefined;
+        const boardType = typeof rawBoardType === 'string' && rawBoardType.trim() ? rawBoardType.trim() : undefined;
         const boardThickness = !isHardware ? (it.boardThickness || customSpecs.boardThickness || fallbackSpecs.boardThickness) : undefined;
         const boardColor = !isHardware ? (it.boardColor || customSpecs.boardColor || customSpecs.colorFinish || fallbackSpecs.boardColor) : undefined;
 
@@ -957,7 +964,7 @@ export const pdfService = {
                     <div>• <strong>Configuration:</strong> ${it.quantity} Column(s) × ${tierRows} Tier(s) (${it.quantity * tierRows} Total Doors)</div>
                     ${showCustomModel ? `<div>• <strong>Model / System:</strong> ${customModel}</div>` : ''}
                     ${(!isHardware && it.make) ? `<div>• <strong>Make:</strong> ${it.make}</div>` : ''}
-                    <div>• <strong>Board Type:</strong> ${boardType || 'HPL'}</div>
+                    ${boardType ? `<div>• <strong>Board Type:</strong> ${boardType}</div>` : ''}
                     <div>• <strong>Board Thickness:</strong> ${boardThickness || '12mm'}</div>
                     ${boardColor ? `<div>• <strong>Color / Finish:</strong> ${boardColor}</div>` : ''}
                     ${tierRows > 1 ? `<div>• <strong>Overall Locker Dimension:</strong> ${displayOverallSize}</div>` : ''}
@@ -2194,7 +2201,8 @@ export const pdfService = {
               displaySize = item.cubicleSize || customDims;
             }
 
-            const displayBoardType = !isHardware ? (item.boardType || customSpecs.boardMaterial || customSpecs.boardType) : undefined;
+            const rawDisplayBoardType = !isHardware ? (item.boardType || customSpecs.boardMaterial || customSpecs.boardType) : undefined;
+            const displayBoardType = typeof rawDisplayBoardType === 'string' && rawDisplayBoardType.trim() ? rawDisplayBoardType.trim() : undefined;
             const displayBoardThickness = !isHardware ? (item.boardThickness || customSpecs.boardThickness) : undefined;
             const displayBoardColor = !isHardware ? (item.boardColor || customSpecs.colorFinish || customSpecs.boardColor) : undefined;
             const displayHardware = item.hardwarePackage || customSpecs.hardwareType || customSpecs.hardwarePackage;
@@ -3057,7 +3065,13 @@ export const pdfService = {
           const v = part.substring(colonIdx + 1).trim();
           if (k === 'category') res.systemCategory = v.toLowerCase();
           if (k === 'type') res.itemType = v.toLowerCase();
-          if (k.includes('board') && !k.includes('color') && !k.includes('thick')) res.boardType = v;
+          if (k.includes('board') && !k.includes('color') && !k.includes('thick')) {
+            if (/^\d+(\.\d+)?\s*mm$/i.test(v)) {
+              if (!res.boardThickness) res.boardThickness = v;
+            } else {
+              res.boardType = v;
+            }
+          }
           if (k.includes('thick')) res.boardThickness = v;
           if (k.includes('color')) res.boardColor = v;
           if (k.includes('size') && !k.includes('door')) res.cubicleSize = v;
@@ -3167,7 +3181,8 @@ export const pdfService = {
           cubicleSize = it.cubicleSize || customDims || fallbackSpecs.cubicleSize;
         }
 
-        const boardType = !isHardware ? (it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType) : undefined;
+        const rawBoardType = !isHardware ? (it.boardType || customSpecs.boardType || customSpecs.boardMaterial || fallbackSpecs.boardType) : undefined;
+        const boardType = typeof rawBoardType === 'string' && rawBoardType.trim() ? rawBoardType.trim() : undefined;
         const boardThickness = !isHardware ? (it.boardThickness || customSpecs.boardThickness || fallbackSpecs.boardThickness) : undefined;
         const boardColor = !isHardware ? (it.boardColor || customSpecs.boardColor || customSpecs.colorFinish || fallbackSpecs.boardColor) : undefined;
 
@@ -3205,7 +3220,7 @@ export const pdfService = {
                   ${isLocker ? `
                     <div>• <strong>Configuration:</strong> ${it.quantity} Column(s) × ${tierRows} Tier(s) (${it.quantity * tierRows} Total Doors)</div>
                     ${it.make ? `<div>• <strong>Make:</strong> ${it.make}</div>` : ''}
-                    <div>• <strong>Board Type:</strong> ${boardType || 'HPL'}</div>
+                    ${boardType ? `<div>• <strong>Board Type:</strong> ${boardType}</div>` : ''}
                     <div>• <strong>Board Thickness:</strong> ${boardThickness || '12mm'}</div>
                     ${boardColor ? `<div>• <strong>Board Color:</strong> ${boardColor}</div>` : ''}
                     ${tierRows > 1 ? `<div>• <strong>Overall Locker Dimension:</strong> ${displayOverallSize}</div>` : ''}

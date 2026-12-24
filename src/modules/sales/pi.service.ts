@@ -459,7 +459,7 @@ export const piService = {
               sgst: it.sgst,
               igst: it.igst,
               totalAmount: it.totalAmount,
-              boardType: rawItems[idx]?.boardType || null,
+              boardType: typeof rawItems[idx]?.boardType === 'string' && rawItems[idx].boardType.trim() ? rawItems[idx].boardType.trim() : null,
               boardThickness: rawItems[idx]?.boardThickness || null,
               boardColor: rawItems[idx]?.boardColor || null,
               cubicleSize: rawItems[idx]?.cubicleSize || null,
@@ -965,7 +965,10 @@ export const piService = {
             amount: Number(it.amount),
             gstRate: Number(it.gstRate),
             taxableAmount: Number(it.taxableAmount),
-            boardType: isHardware ? undefined : (it.boardType || (it as any).customSpecsJson?.boardType || undefined),
+            boardType: isHardware ? undefined : ((() => {
+              const bt = it.boardType || (it as any).customSpecsJson?.boardType;
+              return typeof bt === 'string' && bt.trim() ? bt.trim() : undefined;
+            })()),
             boardThickness: isHardware ? undefined : ((isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || (it as any).customSpecsJson?.boardThickness || undefined),
             boardColor: isHardware ? undefined : (it.boardColor || (it as any).customSpecsJson?.boardColor || undefined),
             cubicleSize: ((isLocker ? cubicleSize : it.cubicleSize) || undefined),
@@ -1222,7 +1225,7 @@ export const piService = {
               igst: Number(it.igst || 0),
               totalAmount: Number(it.totalAmount) || 0,
               amount: Number(it.amount) || 0,
-              boardType: rawItems[idx]?.boardType || null,
+              boardType: typeof rawItems[idx]?.boardType === 'string' && rawItems[idx].boardType.trim() ? rawItems[idx].boardType.trim() : null,
               boardThickness: rawItems[idx]?.boardThickness || null,
               boardColor: rawItems[idx]?.boardColor || null,
               cubicleSize: rawItems[idx]?.cubicleSize || null,
@@ -1724,7 +1727,7 @@ export const piService = {
 
       const specs: string[] = [];
       if (isCustomItem) specs.push('Category: custom');
-      if (it.boardType) specs.push(`Board: ${it.boardType}`);
+      if (typeof it.boardType === 'string' && it.boardType.trim()) specs.push(`Board: ${it.boardType.trim()}`);
       if (it.boardThickness) specs.push(`Thickness: ${it.boardThickness}`);
       if (it.boardColor && it.boardColor.toLowerCase() !== 'not confirmed') specs.push(`Color: ${it.boardColor}`);
       if (it.cubicleSize) specs.push(`Size: ${it.cubicleSize}`);
@@ -1764,7 +1767,7 @@ export const piService = {
         unit: it.unit || 'NOS',
         rate: Number(it.rate) || 0,
         gstRate: Number(it.gstRate) || 18,
-        boardType: it.boardType || null,
+        boardType: typeof it.boardType === 'string' && it.boardType.trim() ? it.boardType.trim() : null,
         boardThickness: it.boardThickness || null,
         boardColor: it.boardColor || null,
         cubicleSize: it.cubicleSize || null,

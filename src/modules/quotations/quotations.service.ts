@@ -112,7 +112,10 @@ function formatQuotationOutput(q: any) {
           amount: Number(it.amount || 0),
           totalAmount: Number(it.amount || 0),
           itemDescription: it.description,
-          boardType: it.boardType || (it.customSpecsJson as any)?.boardType || undefined,
+          boardType: (() => {
+            const bt = it.boardType !== undefined ? it.boardType : (it.customSpecsJson as any)?.boardType;
+            return typeof bt === 'string' && bt.trim() ? bt.trim() : undefined;
+          })(),
           hardwarePackage: it.hardwarePackage || (it.customSpecsJson as any)?.hardwarePackage || undefined,
           make: it.make || (it.customSpecsJson as any)?.make || undefined,
           customModelName: (it.customSpecsJson as any)?.customModelName || (it.customSpecsJson as any)?.modelName || it.customModelName || undefined,
@@ -358,7 +361,11 @@ export const quotationsService = {
       const resolvedModelImageUrl = it.modelImageUrl || rawSpecs.modelImageUrl || rawSpecs.imageUrl || null;
       const resolvedSystemCategory = it.systemCategory || rawSpecs.systemCategory || (isLocker ? 'locker' : null);
       const resolvedHardware = it.hardwarePackage || rawSpecs.hardwarePackage || null;
-      const resolvedBoardType = it.boardType || rawSpecs.boardType || null;
+      const rawBoardTypeVal = it.boardType !== undefined ? it.boardType : rawSpecs.boardType;
+      const resolvedBoardType = typeof rawBoardTypeVal === 'string' && rawBoardTypeVal.trim() ? rawBoardTypeVal.trim() : null;
+      const resolvedBoardMaterial = it.boardType !== undefined
+        ? (resolvedBoardType || null)
+        : (typeof rawSpecs.boardMaterial === 'string' && rawSpecs.boardMaterial.trim() ? rawSpecs.boardMaterial.trim() : null);
       const resolvedMake = it.make || rawSpecs.make || null;
 
       return {
@@ -380,6 +387,7 @@ export const quotationsService = {
               ...rawSpecs,
               hardwarePackage: resolvedHardware,
               boardType: resolvedBoardType,
+              boardMaterial: resolvedBoardMaterial,
               make: resolvedMake,
               customModelName: resolvedModelName,
               modelName: resolvedModelName,
@@ -527,7 +535,11 @@ export const quotationsService = {
           const resolvedModelImageUrl = it.modelImageUrl || rawSpecs.modelImageUrl || rawSpecs.imageUrl || null;
           const resolvedSystemCategory = it.systemCategory || rawSpecs.systemCategory || null;
           const resolvedHardware = it.hardwarePackage || rawSpecs.hardwarePackage || null;
-          const resolvedBoardType = it.boardType || rawSpecs.boardType || null;
+          const rawBoardTypeVal = it.boardType !== undefined ? it.boardType : rawSpecs.boardType;
+          const resolvedBoardType = typeof rawBoardTypeVal === 'string' && rawBoardTypeVal.trim() ? rawBoardTypeVal.trim() : null;
+          const resolvedBoardMaterial = it.boardType !== undefined
+            ? (resolvedBoardType || null)
+            : (typeof rawSpecs.boardMaterial === 'string' && rawSpecs.boardMaterial.trim() ? rawSpecs.boardMaterial.trim() : null);
           const resolvedMake = it.make || rawSpecs.make || null;
 
           return {
@@ -549,6 +561,7 @@ export const quotationsService = {
                   ...rawSpecs,
                   hardwarePackage: resolvedHardware,
                   boardType: resolvedBoardType,
+                  boardMaterial: resolvedBoardMaterial,
                   make: resolvedMake,
                   customModelName: resolvedModelName,
                   modelName: resolvedModelName,
@@ -903,7 +916,10 @@ export const quotationsService = {
           boardThickness: (isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || undefined,
           doorSize: (isLocker ? doorSize : it.doorSize) || undefined,
           overallHeight: (isLocker ? overallHeight : it.overallHeight) || undefined,
-          boardType: it.boardType || customSpecs.boardType || customSpecs.boardMaterial || undefined,
+          boardType: (() => {
+            const bt = it.boardType !== undefined ? it.boardType : (customSpecs.boardType || customSpecs.boardMaterial);
+            return typeof bt === 'string' && bt.trim() ? bt.trim() : undefined;
+          })(),
           hardwarePackage: it.hardwarePackage || customSpecs.hardwarePackage || customSpecs.hardwareType || undefined,
           make: it.make || customSpecs.make || undefined,
           modelImageUrl: enriched.modelImageUrl || it.modelImageUrl || customSpecs.modelImageUrl || matchedProduct?.imageUrl || undefined,
@@ -1101,13 +1117,18 @@ export const quotationsService = {
         const resolvedModelImageUrl = it.modelImageUrl || rawSpecs.modelImageUrl || rawSpecs.imageUrl || null;
         const resolvedSystemCategory = it.systemCategory || rawSpecs.systemCategory || (isLocker ? 'locker' : null);
         const resolvedHardware = it.hardwarePackage || rawSpecs.hardwarePackage || null;
-        const resolvedBoardType = it.boardType || rawSpecs.boardType || null;
+        const rawBoardTypeVal = it.boardType !== undefined ? it.boardType : rawSpecs.boardType;
+        const resolvedBoardType = typeof rawBoardTypeVal === 'string' && rawBoardTypeVal.trim() ? rawBoardTypeVal.trim() : null;
+        const resolvedBoardMaterial = it.boardType !== undefined
+          ? (resolvedBoardType || null)
+          : (typeof rawSpecs.boardMaterial === 'string' && rawSpecs.boardMaterial.trim() ? rawSpecs.boardMaterial.trim() : null);
         const resolvedMake = it.make || rawSpecs.make || null;
 
         const mergedCustomSpecs = {
           ...rawSpecs,
           hardwarePackage: resolvedHardware,
           boardType: resolvedBoardType,
+          boardMaterial: resolvedBoardMaterial,
           make: resolvedMake,
           customModelName: resolvedModelName,
           modelName: resolvedModelName,
