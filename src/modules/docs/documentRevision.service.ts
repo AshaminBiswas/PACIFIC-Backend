@@ -37,6 +37,7 @@ export function formatRevisionCode(revNum: number): string {
 
 const inFlightQuotationEnsures = new Set<string>();
 const inFlightPiEnsures = new Set<string>();
+const inFlightPiPdfGens = new Map<string, Promise<{ buffer: Buffer; fileName: string }>>();
 
 export const documentRevisionService = {
   // ─────────────────────────────────────────────────────────────────────────────
@@ -512,6 +513,14 @@ export const documentRevisionService = {
     const fileName = `${safeDocNum}_${revCode}.pdf`;
     const pdfUrl = `/api/v1/sales/pi/${piId}/revisions/${revisionNumber}/pdf`;
 
+    // Clear any stale cached PDF path if this revision record is being overwritten (e.g. draft -> issued)
+    const previousRevision = await prisma.proformaInvoiceRevision.findUnique({
+      where: {
+        piId_revisionNumber: { piId, revisionNumber },
+      },
+      select: { pdfPath: true },
+    }).catch(() => null);
+
     const revisionRecord = await prisma.$transaction(async (tx) => {
       // Mark prior revisions as SUPERSEDED
       await tx.proformaInvoiceRevision.updateMany({
@@ -551,6 +560,7 @@ export const documentRevisionService = {
           taxAmount,
           subtotal,
           itemCount,
+          pdfPath: null,
           pdfFileName: fileName,
           pdfUrl,
           reason: reason || undefined,
@@ -558,9 +568,26 @@ export const documentRevisionService = {
       });
     });
 
-    // PDF is generated and cached on-demand when user views/downloads the revision PDF.
-    // Pre-generating via Puppeteer on every save causes heavy event loop starvation and request timeouts on constrained cloud instances.
+    if (previousRevision?.pdfPath && fs.existsSync(previousRevision.pdfPath)) {
+      fs.promises.unlink(previousRevision.pdfPath).catch(() => {});
+    }
+
+    // Automatically pre-generate & cache the PDF in the background right after create/edit/issue
+    // so the API response stays fast while downloads become near-instant.
+    this.schedulePiPdfPregeneration(piId, revisionNumber);
+
     return revisionRecord;
+  },
+
+  /**
+   * Non-blocking background PDF pre-generation for a Proforma Invoice revision.
+   */
+  schedulePiPdfPregeneration(piId: string, revisionNumber: number) {
+    setImmediate(() => {
+      this.getPiRevisionPdfBuffer(piId, revisionNumber).catch((err) => {
+        console.warn(`[DocumentRevision] Background PDF pre-generation failed for PI ${piId} rev ${revisionNumber}:`, err?.message || err);
+      });
+    });
   },
 
   /**
@@ -646,56 +673,74 @@ export const documentRevisionService = {
 
   /**
    * Returns the archived PDF buffer for a specific Proforma Invoice revision.
+   * Deduplicates concurrent renders so background pre-generation and immediate downloads share one Puppeteer pass.
    */
   async getPiRevisionPdfBuffer(piId: string, revisionNumber: number): Promise<{ buffer: Buffer; fileName: string }> {
-    const revision = await this.getPiRevision(piId, revisionNumber);
-    const pi = await prisma.proformaInvoice.findUnique({
-      where: { id: piId },
-      select: { piNumber: true },
-    });
-
-    const safeDocNum = sanitizeDocNumberForFilename(pi?.piNumber || 'PI');
-    const fileName = revision.pdfFileName || `${safeDocNum}_${formatRevisionCode(revisionNumber)}.pdf`;
-
-    // 1. Check if PDF already exists on disk
-    if (revision.pdfPath && fs.existsSync(revision.pdfPath)) {
-      try {
-        const buffer = await fs.promises.readFile(revision.pdfPath);
-        if (buffer && buffer.length > 100) {
-          return { buffer, fileName };
-        }
-      } catch (err) {
-        console.warn(`[DocumentRevision] Failed to read cached PDF from disk ${revision.pdfPath}, regenerating...`, err);
-      }
+    const genKey = `${piId}:${revisionNumber}`;
+    const existingInFlight = inFlightPiPdfGens.get(genKey);
+    if (existingInFlight) {
+      return existingInFlight;
     }
 
-    // 2. Generate on the fly from snapshot or service
-    const { piService } = await import('../sales/pi.service');
-    let html: string;
-    if (revision.snapshotJson && typeof revision.snapshotJson === 'object') {
-      html = await this.renderPiSnapshotHtml(revision.snapshotJson);
-    } else {
-      html = await piService.getPdfHtml(piId);
-    }
-
-    const buffer = await htmlToPdfBuffer(html);
-
-    // Save to disk for future downloads
-    try {
-      const targetDir = path.join(DOCUMENTS_STORAGE_DIR, 'proforma-invoices', piId);
-      ensureDirExists(targetDir);
-      const pdfPath = path.join(targetDir, fileName);
-      await fs.promises.writeFile(pdfPath, buffer);
-
-      await prisma.proformaInvoiceRevision.update({
-        where: { id: revision.id },
-        data: { pdfPath, pdfFileName: fileName },
+    const work = (async (): Promise<{ buffer: Buffer; fileName: string }> => {
+      const revision = await this.getPiRevision(piId, revisionNumber);
+      const pi = await prisma.proformaInvoice.findUnique({
+        where: { id: piId },
+        select: { piNumber: true, revisionNumber: true },
       });
-    } catch (saveErr) {
-      console.warn(`[DocumentRevision] Failed to cache generated PDF to disk:`, saveErr);
-    }
 
-    return { buffer, fileName };
+      const safeDocNum = sanitizeDocNumberForFilename(pi?.piNumber || 'PI');
+      const fileName = revision.pdfFileName || `${safeDocNum}_${formatRevisionCode(revisionNumber)}.pdf`;
+
+      // 1. Check if PDF already exists on disk
+      if (revision.pdfPath && fs.existsSync(revision.pdfPath)) {
+        try {
+          const buffer = await fs.promises.readFile(revision.pdfPath);
+          if (buffer && buffer.length > 100) {
+            return { buffer, fileName };
+          }
+        } catch (err) {
+          console.warn(`[DocumentRevision] Failed to read cached PDF from disk ${revision.pdfPath}, regenerating...`, err);
+        }
+      }
+
+      // 2. Render current revision using live HTML (includes QR code, logo, signature, bank details).
+      // Historical superseded revisions render from their immutable snapshotJson.
+      const { piService } = await import('../sales/pi.service');
+      const isCurrentRevision = revisionNumber === (pi?.revisionNumber || 1);
+      let html: string;
+      if (!isCurrentRevision && revision.snapshotJson && typeof revision.snapshotJson === 'object') {
+        html = await this.renderPiSnapshotHtml(revision.snapshotJson);
+      } else {
+        html = await piService.getPdfHtml(piId);
+      }
+
+      const buffer = await htmlToPdfBuffer(html);
+
+      // Save to disk for future instant downloads
+      try {
+        const targetDir = path.join(DOCUMENTS_STORAGE_DIR, 'proforma-invoices', piId);
+        ensureDirExists(targetDir);
+        const pdfPath = path.join(targetDir, fileName);
+        await fs.promises.writeFile(pdfPath, buffer);
+
+        await prisma.proformaInvoiceRevision.update({
+          where: { id: revision.id },
+          data: { pdfPath, pdfFileName: fileName },
+        });
+      } catch (saveErr) {
+        console.warn(`[DocumentRevision] Failed to cache generated PDF to disk:`, saveErr);
+      }
+
+      return { buffer, fileName };
+    })();
+
+    inFlightPiPdfGens.set(genKey, work);
+    try {
+      return await work;
+    } finally {
+      inFlightPiPdfGens.delete(genKey);
+    }
   },
 
   /**

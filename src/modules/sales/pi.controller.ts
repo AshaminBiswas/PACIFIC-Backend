@@ -103,11 +103,21 @@ export const piController = {
         .trim();
       const filename = `${billingName}_${cleanPiNumber}.pdf`;
 
-      const html = await piService.getPdfHtml(req.params.id);
-
       const wantsBinaryPdf = req.query.download === 'true' || req.query.dl === '1' || req.query.format === 'pdf';
       if (wantsBinaryPdf) {
         try {
+          const { buffer } = await documentRevisionService.getPiRevisionPdfBuffer(pi.id, pi.revisionNumber || 1);
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+          res.setHeader('Content-Length', buffer.length);
+          res.send(buffer);
+          return;
+        } catch (cachedPdfErr) {
+          console.warn('[PI Controller] Cached/pre-generated PDF fetch failed, falling back to direct render:', cachedPdfErr);
+        }
+
+        try {
+          const html = await piService.getPdfHtml(req.params.id);
           const { htmlToPdfBuffer } = await import('../../utils/htmlToPdf');
           const buffer = await htmlToPdfBuffer(html);
           res.setHeader('Content-Type', 'application/pdf');
@@ -120,6 +130,7 @@ export const piController = {
         }
       }
 
+      const html = await piService.getPdfHtml(req.params.id);
       res.setHeader('Content-Type', 'text/html');
       res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
       res.send(html);

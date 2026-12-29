@@ -10,6 +10,10 @@ import { auditService } from '../audit/audit.service';
 import { ordersService } from '../orders/orders.service';
 import { documentRevisionService } from '../docs/documentRevision.service';
 import { isHardwareItem, isLockerItem } from '../utils/itemClassification';
+import { stripBalancedSpecBlocks, normalizePiItemHeading } from '../utils/itemDescription';
+
+const trimToNull = (val: any): string | null =>
+  typeof val === 'string' && val.trim() ? val.trim() : null;
 
 async function fetchImageAsDataUri(url: string, timeoutMs = 2500): Promise<string> {
   if (!url || url.startsWith('data:')) return url;
@@ -459,13 +463,13 @@ export const piService = {
               sgst: it.sgst,
               igst: it.igst,
               totalAmount: it.totalAmount,
-              boardType: typeof rawItems[idx]?.boardType === 'string' && rawItems[idx].boardType.trim() ? rawItems[idx].boardType.trim() : null,
-              boardThickness: rawItems[idx]?.boardThickness || null,
-              boardColor: rawItems[idx]?.boardColor || null,
-              cubicleSize: rawItems[idx]?.cubicleSize || null,
-              doorSize: rawItems[idx]?.doorSize || null,
-              overallHeight: rawItems[idx]?.overallHeight || null,
-              hardwarePackage: rawItems[idx]?.hardwarePackage || null,
+              boardType: trimToNull(rawItems[idx]?.boardType),
+              boardThickness: trimToNull(rawItems[idx]?.boardThickness),
+              boardColor: trimToNull(rawItems[idx]?.boardColor),
+              cubicleSize: trimToNull(rawItems[idx]?.cubicleSize),
+              doorSize: trimToNull(rawItems[idx]?.doorSize),
+              overallHeight: trimToNull(rawItems[idx]?.overallHeight),
+              hardwarePackage: trimToNull(rawItems[idx]?.hardwarePackage),
             })),
           },
           taxSummary: {
@@ -841,10 +845,6 @@ export const piService = {
         ? billToParty.gstin.substring(2, 12)
         : pi.customer.pan || undefined);
 
-      const lockerCatalogModels = await prisma.websiteProduct.findMany({
-        where: { category: { contains: 'Locker', mode: 'insensitive' } },
-      }).catch(() => []);
-
       return pdfService.generatePiHtml({
         piNumber: pi.piNumber,
         piDate: pi.piDate.toISOString(),
@@ -883,11 +883,11 @@ export const piService = {
         },
         items: pi.items.map((it: any) => {
           const customSpecs = ((it as any).customSpecsJson as any) || {};
-          const isCustomFromDesc = /\(\s*[^)]*\b(?:category|type)\s*:\s*custom\b[^)]*\)/i.test(it.description || '');
+          const { extractedSpecs } = stripBalancedSpecBlocks(it.description || '');
+          const isCustomFromDesc = extractedSpecs.systemCategory === 'custom' || extractedSpecs.itemType === 'custom';
           const hasCustomScope = (pi.terms || []).some((t: any) => String(t?.text || '').includes('[PI_SCOPE:CUSTOM]'));
-          const modelName = ((it as any).customModelName || (it as any).modelName || customSpecs.customModelName || customSpecs.modelName || '').trim();
           const isHardware = isHardwareItem(it, pi);
-          const isLocker = isLockerItem(it, pi);
+          const isLocker = !isHardware && isLockerItem(it, pi);
           const isBoardLine =
             ['4823', '4411'].includes(String(it.hsnSac || '').trim()) ||
             ['SQFT', 'SHEET'].includes(String(it.unit || '').toUpperCase().trim());
@@ -900,60 +900,16 @@ export const piService = {
             (hasCustomScope && !isBoardLine)
           );
 
-          const matchedLockerModel = isLocker
-            ? lockerCatalogModels.find((m) =>
-                (it.modelId && (m.id === it.modelId || m.slug === it.modelId)) ||
-                (modelName && m.title.toLowerCase().includes(modelName.toLowerCase())) ||
-                (it.description && m.title.toLowerCase().includes(it.description.toLowerCase())) ||
-                (it.description && it.description.toLowerCase().includes(m.title.toLowerCase()))
-              )
-            : null;
-
-          let width = customSpecs.width;
-          let depth = customSpecs.depth;
-          let height = customSpecs.height;
-          let boardThickness = it.boardThickness || customSpecs.boardThickness;
-
-          if (matchedLockerModel && Array.isArray(matchedLockerModel.specifications)) {
-            const specs = matchedLockerModel.specifications as any[];
-            const findM = (p: string) => {
-              const found = specs.find((s: any) => s.label && typeof s.label === 'string' && s.label.toLowerCase().includes(p.toLowerCase()));
-              return found && typeof found.value === 'string' ? found.value.trim() : '';
-            };
-            const meta = specs.find((s: any) => s.label === '__hardware_meta')?.value || {};
-            const modelW = (matchedLockerModel as any).width || meta.width || findM('unit / column width') || findM('standard width') || findM('width');
-            const modelD = (matchedLockerModel as any).depth || meta.depth || findM('standard depth') || findM('depth');
-            const modelH = (matchedLockerModel as any).height || meta.height || findM('standard height') || findM('height');
-            const modelThick = (matchedLockerModel as any).boardThickness || meta.boardThickness || findM('board thickness') || findM('thickness');
-
-            if (modelW) width = modelW;
-            if (modelD) depth = modelD;
-            if (modelH) height = modelH;
-            if (modelThick) boardThickness = modelThick;
-          }
-
-          const tierRows = isLocker ? (parseFloat(String(it.unit).replace(/[^0-9.]/g, '')) || 1) : 1;
-          const cleanW = (width ? String(width).replace(/[^0-9.]/g, '') : '') || '300';
-          const cleanD = (depth ? String(depth).replace(/[^0-9.]/g, '') : '') || '450';
-          const cleanH = (height ? String(height).replace(/[^0-9.]/g, '') : '') ||
-            (it.cubicleSize && it.cubicleSize.match(/(\d+)\s*(?:mm)?\s*h/i)?.[1]) ||
-            (it.overallHeight ? String(it.overallHeight).match(/^\s*(\d+)/)?.[1] : '') || '600';
-          const numH = parseInt(cleanH) || 600;
-
-          const compH = numH < 1000 ? numH : (tierRows > 1 ? Math.round(numH / tierRows) : numH);
-          const totalH = numH < 1000 ? (tierRows > 1 ? compH * tierRows : compH) : numH;
-
-          let cubicleSize = it.cubicleSize;
-          let doorSize = it.doorSize;
-          let overallHeight = it.overallHeight;
-
-          if (isLocker) {
-            cubicleSize = `${cleanW}mm W × ${cleanD}mm D × ${totalH}mm H`;
-            overallHeight = `${totalH}mm`;
-            doorSize = tierRows > 1
-              ? `${tierRows} Tier Modular Doors (${cleanW}mm W × ${compH}mm H per door)`
-              : `1 Tier Modular Door (${cleanW}mm W × ${compH}mm H)`;
-          }
+          const boardTypeVal = isHardware ? undefined : (trimToNull(it.boardType) ?? trimToNull(customSpecs.boardType) ?? undefined);
+          const boardThicknessVal = isHardware ? undefined : (trimToNull(it.boardThickness) ?? trimToNull(customSpecs.boardThickness) ?? undefined);
+          const boardColorVal = isHardware ? undefined : (trimToNull(it.boardColor) ?? trimToNull(customSpecs.boardColor) ?? undefined);
+          const cubicleSizeVal = trimToNull(it.cubicleSize) ?? undefined;
+          const doorSizeVal = isHardware ? undefined : (trimToNull(it.doorSize) ?? undefined);
+          const overallHeightVal = isHardware ? undefined : (trimToNull(it.overallHeight) ?? undefined);
+          const hardwarePackageVal = trimToNull(it.hardwarePackage) ?? trimToNull(customSpecs.hardwarePackage) ?? undefined;
+          const resolvedModel = isHardware
+            ? undefined
+            : (trimToNull((it as any).customModelName) ?? trimToNull((it as any).modelName) ?? trimToNull(customSpecs.customModelName) ?? trimToNull(customSpecs.modelName) ?? undefined);
 
           return {
             serialNumber: it.serialNumber,
@@ -965,33 +921,22 @@ export const piService = {
             amount: Number(it.amount),
             gstRate: Number(it.gstRate),
             taxableAmount: Number(it.taxableAmount),
-            boardType: isHardware ? undefined : ((() => {
-              const bt = it.boardType || (it as any).customSpecsJson?.boardType;
-              return typeof bt === 'string' && bt.trim() ? bt.trim() : undefined;
-            })()),
-            boardThickness: isHardware ? undefined : ((isLocker ? (boardThickness || it.boardThickness) : it.boardThickness) || (it as any).customSpecsJson?.boardThickness || undefined),
-            boardColor: isHardware ? undefined : (it.boardColor || (it as any).customSpecsJson?.boardColor || undefined),
-            cubicleSize: ((isLocker ? cubicleSize : it.cubicleSize) || undefined),
-            doorSize: isHardware ? undefined : ((isLocker ? doorSize : it.doorSize) || undefined),
-            overallHeight: isHardware ? undefined : ((isLocker ? overallHeight : it.overallHeight) || undefined),
-            hardwarePackage: it.hardwarePackage || (it as any).customSpecsJson?.hardwarePackage || undefined,
-            customModelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).customModelName || (it as any).modelName || (it as any).customSpecsJson?.customModelName || undefined)),
-            modelName: isHardware ? undefined : ((isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : ((it as any).modelName || (it as any).customModelName || (it as any).customSpecsJson?.modelName || undefined)),
+            boardType: boardTypeVal,
+            boardThickness: boardThicknessVal,
+            boardColor: boardColorVal,
+            cubicleSize: cubicleSizeVal,
+            doorSize: doorSizeVal,
+            overallHeight: overallHeightVal,
+            hardwarePackage: hardwarePackageVal,
+            customModelName: resolvedModel,
+            modelName: resolvedModel,
             isCustom: resolvedIsCustom,
             customSpecsJson: {
               ...customSpecs,
               isCustom: resolvedIsCustom || undefined,
-              systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : customSpecs.systemCategory),
-              width: isLocker ? `${cleanW}mm` : customSpecs.width,
-              depth: isLocker ? `${cleanD}mm` : customSpecs.depth,
-              height: isLocker ? `${compH}mm` : customSpecs.height,
-              overallHeight: isLocker ? `${totalH}mm` : customSpecs.overallHeight,
-              compartmentDimension: isLocker ? `${cleanW}mm W × ${cleanD}mm D × ${compH}mm H` : customSpecs.compartmentDimension,
-              overallLockerDimension: isLocker ? `${cleanW}mm W × ${cleanD}mm D × ${totalH}mm H` : customSpecs.overallLockerDimension,
-              customModelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.customModelName,
-              modelName: (isLocker && matchedLockerModel?.title) ? matchedLockerModel.title : customSpecs.modelName,
+              systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : (customSpecs.systemCategory || extractedSpecs.systemCategory)),
             },
-            systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : ((it as any).systemCategory || customSpecs.systemCategory || undefined)),
+            systemCategory: isHardware ? 'hardware' : isLocker ? 'locker' : (resolvedIsCustom ? 'custom' : ((it as any).systemCategory || customSpecs.systemCategory || extractedSpecs.systemCategory || undefined)),
           };
         }),
       taxSummary: pi.taxSummary.map((ts) => ({
@@ -1225,13 +1170,13 @@ export const piService = {
               igst: Number(it.igst || 0),
               totalAmount: Number(it.totalAmount) || 0,
               amount: Number(it.amount) || 0,
-              boardType: typeof rawItems[idx]?.boardType === 'string' && rawItems[idx].boardType.trim() ? rawItems[idx].boardType.trim() : null,
-              boardThickness: rawItems[idx]?.boardThickness || null,
-              boardColor: rawItems[idx]?.boardColor || null,
-              cubicleSize: rawItems[idx]?.cubicleSize || null,
-              doorSize: rawItems[idx]?.doorSize || null,
-              overallHeight: rawItems[idx]?.overallHeight || null,
-              hardwarePackage: rawItems[idx]?.hardwarePackage || null,
+              boardType: trimToNull(rawItems[idx]?.boardType),
+              boardThickness: trimToNull(rawItems[idx]?.boardThickness),
+              boardColor: trimToNull(rawItems[idx]?.boardColor),
+              cubicleSize: trimToNull(rawItems[idx]?.cubicleSize),
+              doorSize: trimToNull(rawItems[idx]?.doorSize),
+              overallHeight: trimToNull(rawItems[idx]?.overallHeight),
+              hardwarePackage: trimToNull(rawItems[idx]?.hardwarePackage),
             })),
           };
         }
@@ -1694,43 +1639,50 @@ export const piService = {
     // Map items with full cubicle specifications and auto-generate individual hardware line items!
     const piItems: any[] = [];
     (quotation.items || []).forEach((it: any) => {
-      let desc = it.description || it.productName || 'Pacific Restroom Cubicle System';
-
-      // Strip legacy spec block and unwanted door/hardware strings
-      desc = desc
-        .replace(/\s*\|\s*Door:\s*N\/A(?:\s*\(Divider\s*Screen\))?/gi, '')
-        .replace(/Door:\s*N\/A(?:\s*\(Divider\s*Screen\))?\s*\|\s*/gi, '')
-        .replace(/Door:\s*N\/A(?:\s*\(Divider\s*Screen\))?/gi, '')
-        .replace(/\s*\|\s*Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*/gi, '')
-        .replace(/Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*\s*\|\s*/gi, '')
-        .replace(/Hardware:\s*Grade\s*304\s*Wall\s*Clamps[^\)|]*/gi, '')
-        .replace(/\s*\(\s*(?:Model|Make|Board|Material|Color|Thickness|Size|Door|Height|Hardware|Type|Category)\s*:[\s\S]*?\)$/gi, '')
-        .trim();
+      const rawDesc = it.description || it.productName || 'RESTROOM CUBICLE';
+      const { cleanDesc } = stripBalancedSpecBlocks(rawDesc);
 
       const descLower = (it.description || it.productName || '').toLowerCase();
       const isHardware = isHardwareItem(it, quotation);
-      const isUrinal =
-        !isHardware && (
-          it.systemCategory === 'ump' ||
-          descLower.includes('urinal') ||
-          descLower.includes('ump') ||
-          descLower.includes('divider screen')
-        );
-      const isLocker = isLockerItem(it, quotation);
-
+      const isLocker = !isHardware && isLockerItem(it, quotation);
       const isCustomItem = !isHardware && !isLocker && Boolean(
         it.isCustom ||
         it.customSpecsJson?.isCustom ||
         it.customSpecsJson?.systemCategory === 'custom' ||
         it.systemCategory === 'custom'
       );
+      const isUrinal = !isHardware && !isLocker && !isCustomItem && (
+        it.systemCategory === 'ump' ||
+        descLower.includes('urinal') ||
+        descLower.includes('ump') ||
+        descLower.includes('divider screen')
+      );
+      const isCubicle = !isHardware && !isLocker && !isUrinal && !isCustomItem;
+
+      let desc = normalizePiItemHeading(cleanDesc || rawDesc, {
+        isCubicle,
+        isLocker,
+        isUrinal,
+        isHardware,
+        isCustom: isCustomItem,
+        modelName: it.customModelName || it.modelName || it.customSpecsJson?.customModelName,
+      });
 
       const specs: string[] = [];
       if (isCustomItem) specs.push('Category: custom');
-      if (typeof it.boardType === 'string' && it.boardType.trim()) specs.push(`Board: ${it.boardType.trim()}`);
-      if (it.boardThickness) specs.push(`Thickness: ${it.boardThickness}`);
-      if (it.boardColor && it.boardColor.toLowerCase() !== 'not confirmed') specs.push(`Color: ${it.boardColor}`);
-      if (it.cubicleSize) specs.push(`Size: ${it.cubicleSize}`);
+      else if (isUrinal) specs.push('Category: ump');
+      else if (isLocker) specs.push('Category: locker');
+      else if (isCubicle) specs.push('Category: cubicle');
+
+      const bt = trimToNull(it.boardType);
+      const th = trimToNull(it.boardThickness);
+      const col = trimToNull(it.boardColor);
+      const sz = trimToNull(it.cubicleSize);
+      const ht = trimToNull(it.overallHeight);
+      if (bt) specs.push(`Board: ${bt}`);
+      if (th) specs.push(`Thickness: ${th}`);
+      if (col && col.toLowerCase() !== 'not confirmed') specs.push(`Color: ${col}`);
+      if (sz) specs.push(`Size: ${sz}`);
 
       const doorVal = (it.doorSize || '').trim();
       const isDoorIgnored = !doorVal ||
@@ -1741,7 +1693,7 @@ export const piService = {
         specs.push(`Door: ${doorVal}`);
       }
 
-      if (it.overallHeight) specs.push(`Height: ${it.overallHeight}`);
+      if (ht) specs.push(`Height: ${ht}`);
 
       const hwVal = (it.hardwarePackage || '').trim();
       const isHwIgnored = !hwVal ||
@@ -1767,13 +1719,13 @@ export const piService = {
         unit: it.unit || 'NOS',
         rate: Number(it.rate) || 0,
         gstRate: Number(it.gstRate) || 18,
-        boardType: typeof it.boardType === 'string' && it.boardType.trim() ? it.boardType.trim() : null,
-        boardThickness: it.boardThickness || null,
-        boardColor: it.boardColor || null,
-        cubicleSize: it.cubicleSize || null,
-        doorSize: isDoorIgnored ? null : it.doorSize,
-        overallHeight: it.overallHeight || null,
-        hardwarePackage: isHwIgnored ? null : it.hardwarePackage,
+        boardType: bt,
+        boardThickness: th,
+        boardColor: col,
+        cubicleSize: sz,
+        doorSize: isDoorIgnored ? null : doorVal,
+        overallHeight: ht,
+        hardwarePackage: isHwIgnored ? null : hwVal,
       });
 
       // Individual hardware line items for cubicle only if not already present in quotation
