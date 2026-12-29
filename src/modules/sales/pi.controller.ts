@@ -103,6 +103,9 @@ export const piController = {
         .trim();
       const filename = `${billingName}_${cleanPiNumber}.pdf`;
 
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+
       const wantsBinaryPdf = req.query.download === 'true' || req.query.dl === '1' || req.query.format === 'pdf';
       if (wantsBinaryPdf) {
         try {

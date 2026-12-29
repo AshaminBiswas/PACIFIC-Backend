@@ -1668,32 +1668,26 @@ export const piService = {
         modelName: it.customModelName || it.modelName || it.customSpecsJson?.customModelName,
       });
 
+      // Store the clean heading only; dedicated proforma_invoice_items columns hold all specs
+      // so nested parentheses (e.g. Height: 1995mm (including 150mm floor gap)) can never leak into headings.
+      const descLowerClean = desc.toLowerCase();
       const specs: string[] = [];
       if (isCustomItem) specs.push('Category: custom');
-      else if (isUrinal) specs.push('Category: ump');
-      else if (isLocker) specs.push('Category: locker');
-      else if (isCubicle) specs.push('Category: cubicle');
+      else if (isUrinal && !descLowerClean.includes('urinal') && !descLowerClean.includes('ump')) specs.push('Category: ump');
+      else if (isLocker && !descLowerClean.includes('locker')) specs.push('Category: locker');
 
       const bt = trimToNull(it.boardType);
       const th = trimToNull(it.boardThickness);
-      const col = trimToNull(it.boardColor);
+      const rawCol = trimToNull(it.boardColor);
+      const col = rawCol && !['not confirm', 'not confirmed'].includes(rawCol.toLowerCase()) ? rawCol : null;
       const sz = trimToNull(it.cubicleSize);
       const ht = trimToNull(it.overallHeight);
-      if (bt) specs.push(`Board: ${bt}`);
-      if (th) specs.push(`Thickness: ${th}`);
-      if (col && col.toLowerCase() !== 'not confirmed') specs.push(`Color: ${col}`);
-      if (sz) specs.push(`Size: ${sz}`);
 
       const doorVal = (it.doorSize || '').trim();
       const isDoorIgnored = !doorVal ||
         isUrinal ||
         doorVal.toLowerCase().includes('n/a') ||
         doorVal.toLowerCase().includes('divider screen');
-      if (!isDoorIgnored) {
-        specs.push(`Door: ${doorVal}`);
-      }
-
-      if (ht) specs.push(`Height: ${ht}`);
 
       const hwVal = (it.hardwarePackage || '').trim();
       const isHwIgnored = !hwVal ||
@@ -1703,9 +1697,6 @@ export const piService = {
         hwVal.toLowerCase().includes('golden, black, ss') ||
         hwVal.toLowerCase().includes('ss 304') ||
         hwVal.toLowerCase().includes('satin/brushed');
-      if (!isHwIgnored) {
-        specs.push(`Hardware: ${hwVal}`);
-      }
 
       if (specs.length > 0) {
         desc += `\n(${specs.join(' | ')})`;

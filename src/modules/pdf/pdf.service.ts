@@ -814,7 +814,8 @@ export const pdfService = {
         const overallHeight = isHardware ? undefined : readOpt(it.overallHeight, undefined, fallbackSpecs.overallHeight);
         const boardType = !isHardware ? readOpt(it.boardType, customSpecs.boardType || customSpecs.boardMaterial, fallbackSpecs.boardType) : undefined;
         const boardThickness = !isHardware ? readOpt(it.boardThickness, customSpecs.boardThickness, fallbackSpecs.boardThickness) : undefined;
-        const boardColor = !isHardware ? readOpt(it.boardColor, customSpecs.boardColor || customSpecs.colorFinish, fallbackSpecs.boardColor) : undefined;
+        const rawBoardColor = !isHardware ? readOpt(it.boardColor, customSpecs.boardColor || customSpecs.colorFinish, fallbackSpecs.boardColor) : undefined;
+        const boardColor = rawBoardColor && !['not confirm', 'not confirmed'].includes(rawBoardColor.toLowerCase()) ? rawBoardColor : undefined;
         const makeVal = !isHardware ? readOpt(it.make, customSpecs.make, fallbackSpecs.make) : undefined;
 
         const rawHardware = readOpt(it.hardwarePackage, customSpecs.hardwarePackage || customSpecs.hardwareType, fallbackSpecs.hardwarePackage);
